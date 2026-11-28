@@ -13,6 +13,23 @@
 (function () {
     'use strict';
 
+    /* The ground, read from the theme at draw time. Resolved when the
+       card is drawn rather than when this file loads, so it does not
+       matter which of the two scripts the page lists first. The
+       fallbacks are the season 1 values, used only if the theme
+       stylesheet is somehow missing. */
+    function TH()   { return window.GTEC_THEME || {}; }
+    function TBG()  { return TH().bg  || '#050608'; }
+    function TBG1() { return TH().bg1 || '#0a0e15'; }
+    function TBG2() { return TH().bg2 || '#11161f'; }
+    function TA(which, a) {
+        var t = TH();
+        if (t.alpha) return t.alpha(which, a);
+        var fb = { bg: '5,6,8', bg1: '10,14,21', bg2: '17,22,31' }[which] || '5,6,8';
+        return 'rgba(' + fb + ',' + a + ')';
+    }
+
+
     const W = 1080;
     // Photo band + name plates are a fixed height; the stats table height
     // (and therefore the overall card height) depends on how many rows are
@@ -78,7 +95,7 @@
             else            { dw = w; dh = dw / ar; dx = x0; dy = y0 - (dh - h) / 2; }
             ctx.drawImage(photo, dx, dy, dw, dh);
         } else {
-            ctx.fillStyle = '#0a0e15';
+            ctx.fillStyle = TBG1();
             ctx.fillRect(x0, y0, w, h);
             const ini = (driver.display_name || '?').split(/\s+/).slice(0, 2).map(s => s[0]).join('').toUpperCase();
             ctx.fillStyle = (driver.manufacturer_color || GOLD) + '22';
@@ -91,8 +108,8 @@
 
         // Bottom fade so the name plate below always reads clean.
         const fade = ctx.createLinearGradient(0, y0 + h * 0.55, 0, y0 + h);
-        fade.addColorStop(0, 'rgba(5,6,8,0)');
-        fade.addColorStop(1, 'rgba(5,6,8,0.95)');
+        fade.addColorStop(0, TA('bg', 0));
+        fade.addColorStop(1, TA('bg', 0.95));
         ctx.fillStyle = fade;
         ctx.fillRect(x0, y0, w, h);
 
@@ -130,7 +147,7 @@
         const hasLS = ('letterSpacing' in ctx);
         const setLS = (v) => { if (hasLS) ctx.letterSpacing = v; };
 
-        ctx.fillStyle = '#050608';
+        ctx.fillStyle = TBG();
         ctx.fillRect(0, 0, W, H);
 
         const [photoA, photoB] = await Promise.all([loadImage(a.photo_url), loadImage(b.photo_url)]);
@@ -139,7 +156,7 @@
         drawHalf(ctx, b, photoB, W / 2, bandY, W / 2, bandH);
 
         // Centre seam
-        ctx.fillStyle = 'rgba(5,6,8,0.9)';
+        ctx.fillStyle = TA('bg', 0.9);
         ctx.fillRect(W / 2 - 3, bandY, 6, bandH);
 
         /* ---------- GTEC wordmark ---------- */
@@ -155,7 +172,7 @@
         ctx.save();
         ctx.beginPath();
         ctx.arc(W / 2, vsCy, vsR, 0, Math.PI * 2);
-        ctx.fillStyle = '#050608';
+        ctx.fillStyle = TBG();
         ctx.fill();
         ctx.lineWidth = 4;
         ctx.strokeStyle = GOLD;

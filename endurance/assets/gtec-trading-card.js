@@ -16,6 +16,23 @@
 (function () {
     'use strict';
 
+    /* The ground, read from the theme at draw time. Resolved when the
+       card is drawn rather than when this file loads, so it does not
+       matter which of the two scripts the page lists first. The
+       fallbacks are the season 1 values, used only if the theme
+       stylesheet is somehow missing. */
+    function TH()   { return window.GTEC_THEME || {}; }
+    function TBG()  { return TH().bg  || '#050608'; }
+    function TBG1() { return TH().bg1 || '#0a0e15'; }
+    function TBG2() { return TH().bg2 || '#11161f'; }
+    function TA(which, a) {
+        var t = TH();
+        if (t.alpha) return t.alpha(which, a);
+        var fb = { bg: '5,6,8', bg1: '10,14,21', bg2: '17,22,31' }[which] || '5,6,8';
+        return 'rgba(' + fb + ',' + a + ')';
+    }
+
+
     const W = 1080;
     const H = 1440;
     const SITE_URL = 'https://sparkstheory.co.uk/endurance/';
@@ -119,7 +136,7 @@
         const margin = 24;
 
         /* ---------- dark base ---------- */
-        ctx.fillStyle = '#050608';
+        ctx.fillStyle = TBG();
         ctx.fillRect(0, 0, W, H);
 
         /* ---------- foil border frame ---------- */
@@ -153,7 +170,7 @@
             else            { dw = innerW; dh = dw / ar; dx = innerX; dy = innerY - Math.max(0, (dh - photoH) * 0.15); }
             ctx.drawImage(photo, dx, dy, dw, dh);
         } else {
-            ctx.fillStyle = '#0a0e15';
+            ctx.fillStyle = TBG1();
             ctx.fillRect(innerX, innerY, innerW, photoH);
             const ini = (driver.display_name || '?').split(/\s+/).slice(0, 2).map(s => s[0]).join('').toUpperCase();
             ctx.fillStyle = 'rgba(255,255,255,0.06)';
@@ -164,8 +181,8 @@
         }
         // Bottom fade so the info block below reads cleanly against any photo.
         const fadeG = ctx.createLinearGradient(0, innerY + photoH * 0.7, 0, innerY + photoH);
-        fadeG.addColorStop(0, 'rgba(5,6,8,0)');
-        fadeG.addColorStop(1, 'rgba(5,6,8,0.85)');
+        fadeG.addColorStop(0, TA('bg', 0));
+        fadeG.addColorStop(1, TA('bg', 0.85));
         ctx.fillStyle = fadeG;
         ctx.fillRect(innerX, innerY, innerW, photoH);
         ctx.restore();
@@ -190,7 +207,7 @@
         const rw = ctx.measureText(rarityText).width;
         const rpx = 16, rh = 38;
         const rbx = innerX + innerW - 20 - (rw + rpx * 2), rby = innerY + 18;
-        ctx.fillStyle = 'rgba(5,6,8,0.6)';
+        ctx.fillStyle = TA('bg', 0.6);
         roundRect(ctx, rbx, rby, rw + rpx * 2, rh, rh / 2); ctx.fill();
         ctx.strokeStyle = foilGradient(ctx, rbx, rby, rbx + rw + rpx * 2, rby, tier.stops);
         ctx.lineWidth = 1.5;
@@ -208,7 +225,7 @@
             ctx.shadowColor = 'rgba(0,0,0,0.6)';
             ctx.shadowBlur = 16;
             roundRect(ctx, cx - 8, cy - 8, crestSize + 16, crestSize + 16, 14);
-            ctx.fillStyle = 'rgba(5,6,8,0.55)';
+            ctx.fillStyle = TA('bg', 0.55);
             ctx.fill();
             ctx.restore();
             const crestCanvas = window.gtecRenderCrest(driver.team_name, crestSize * 2);
@@ -217,7 +234,7 @@
 
         /* ---------- edition / serial, bottom-left of photo ---------- */
         const serial = serialFor(driver);
-        ctx.fillStyle = 'rgba(5,6,8,0.6)';
+        ctx.fillStyle = TA('bg', 0.6);
         ctx.font = '700 20px "Orbitron", system-ui, sans-serif';
         const serialText = `NO. ${serial}`;
         const sw = ctx.measureText(serialText).width;

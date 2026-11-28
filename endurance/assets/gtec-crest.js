@@ -12,6 +12,23 @@
 (function () {
     'use strict';
 
+    /* The ground, read from the theme at draw time. Resolved when the
+       card is drawn rather than when this file loads, so it does not
+       matter which of the two scripts the page lists first. The
+       fallbacks are the season 1 values, used only if the theme
+       stylesheet is somehow missing. */
+    function TH()   { return window.GTEC_THEME || {}; }
+    function TBG()  { return TH().bg  || '#050608'; }
+    function TBG1() { return TH().bg1 || '#0a0e15'; }
+    function TBG2() { return TH().bg2 || '#11161f'; }
+    function TA(which, a) {
+        var t = TH();
+        if (t.alpha) return t.alpha(which, a);
+        var fb = { bg: '5,6,8', bg1: '10,14,21', bg2: '17,22,31' }[which] || '5,6,8';
+        return 'rgba(' + fb + ',' + a + ')';
+    }
+
+
     /* ---------- deterministic hash + PRNG ---------- */
     function hashStr(s) {
         let h = 5381;
@@ -154,7 +171,7 @@
         ctx.fillStyle = 'rgba(255,209,102,0.94)';
         ctx.fillRect(cx - gap / 2 - stripeW, 0, stripeW, h);
         ctx.fillRect(cx + gap / 2, 0, stripeW, h);
-        ctx.fillStyle = 'rgba(5,6,8,0.55)';
+        ctx.fillStyle = TA('bg', 0.55);
         ctx.fillRect(cx - gap / 2 - stripeW * 1.7, 0, stripeW * 0.4, h);
         ctx.fillRect(cx + gap / 2 + stripeW * 1.3, 0, stripeW * 0.4, h);
     }

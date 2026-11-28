@@ -510,7 +510,7 @@
         style.textContent = `
             /* ---- public profile cabinet ---- */
             .gtec-cabinet {
-                background: rgba(10, 14, 21, 0.55);
+                background: rgba(var(--bg-1-rgb), 0.55);
                 border: 1px solid rgba(255, 255, 255, 0.08);
                 border-radius: 14px;
                 overflow: hidden;

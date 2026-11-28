@@ -14,6 +14,23 @@
 (function () {
     'use strict';
 
+    /* The ground, read from the theme at draw time. Resolved when the
+       card is drawn rather than when this file loads, so it does not
+       matter which of the two scripts the page lists first. The
+       fallbacks are the season 1 values, used only if the theme
+       stylesheet is somehow missing. */
+    function TH()   { return window.GTEC_THEME || {}; }
+    function TBG()  { return TH().bg  || '#050608'; }
+    function TBG1() { return TH().bg1 || '#0a0e15'; }
+    function TBG2() { return TH().bg2 || '#11161f'; }
+    function TA(which, a) {
+        var t = TH();
+        if (t.alpha) return t.alpha(which, a);
+        var fb = { bg: '5,6,8', bg1: '10,14,21', bg2: '17,22,31' }[which] || '5,6,8';
+        return 'rgba(' + fb + ',' + a + ')';
+    }
+
+
     const W = 1080;
     const H = 1440;
     const SITE_URL = 'https://sparkstheory.co.uk/endurance/';
@@ -69,7 +86,7 @@
         const setLS = (v) => { if (hasLS) ctx.letterSpacing = v; };
 
         /* ---------- dark background ---------- */
-        ctx.fillStyle = '#050608';
+        ctx.fillStyle = TBG();
         ctx.fillRect(0, 0, W, H);
 
         /* ---------- driver photo — full bleed, top-anchored ---------- */
@@ -87,7 +104,7 @@
             }
             ctx.drawImage(photo, dx, dy, dw, dh);
         } else {
-            ctx.fillStyle = '#0a0e15';
+            ctx.fillStyle = TBG1();
             ctx.fillRect(0, 0, W, Math.round(H * 0.65));
             const ini = (driver.display_name || '?').split(/\s+/).slice(0, 2).map(s => s[0]).join('').toUpperCase();
             ctx.fillStyle = 'rgba(255,209,102,0.07)';
@@ -115,16 +132,16 @@
         /* ---------- gradient overlays ---------- */
         // Top vignette (keeps top badges readable)
         const topG = ctx.createLinearGradient(0, 0, 0, 210);
-        topG.addColorStop(0, 'rgba(5,6,8,0.68)');
-        topG.addColorStop(1, 'rgba(5,6,8,0)');
+        topG.addColorStop(0, TA('bg', 0.68));
+        topG.addColorStop(1, TA('bg', 0));
         ctx.fillStyle = topG;
         ctx.fillRect(0, 0, W, 210);
 
         // Bottom gradient fading photo to near-black for the info block
         const botG = ctx.createLinearGradient(0, Math.round(H * 0.38), 0, H);
-        botG.addColorStop(0,    'rgba(5,6,8,0)');
-        botG.addColorStop(0.4,  'rgba(5,6,8,0.8)');
-        botG.addColorStop(1,    'rgba(5,6,8,0.98)');
+        botG.addColorStop(0,    TA('bg', 0));
+        botG.addColorStop(0.4,  TA('bg', 0.8));
+        botG.addColorStop(1,    TA('bg', 0.98));
         ctx.fillStyle = botG;
         ctx.fillRect(0, 0, W, H);
 
@@ -142,7 +159,7 @@
             const vw = ctx.measureText(value).width;
             const bw = padH + lw + gap + vw + padH;
             const bx = 28, by = 28;
-            ctx.fillStyle = 'rgba(5,6,8,0.72)';
+            ctx.fillStyle = TA('bg', 0.72);
             roundRect(ctx, bx, by, bw, bh, br); ctx.fill();
             ctx.strokeStyle = 'rgba(255,209,102,0.28)'; ctx.lineWidth = 1.5;
             roundRect(ctx, bx, by, bw, bh, br); ctx.stroke();
@@ -166,7 +183,7 @@
             const vw = ctx.measureText(value).width;
             const bw = padH + lw + gap + vw + padH;
             const bx = W - 28 - bw, by = 28;
-            ctx.fillStyle = 'rgba(5,6,8,0.72)';
+            ctx.fillStyle = TA('bg', 0.72);
             roundRect(ctx, bx, by, bw, bh, br); ctx.fill();
             ctx.strokeStyle = 'rgba(255,209,102,0.28)'; ctx.lineWidth = 1.5;
             roundRect(ctx, bx, by, bw, bh, br); ctx.stroke();
@@ -266,7 +283,7 @@
             const stripX = 28, stripW = W - 56;
             ctx.strokeStyle = 'rgba(255,209,102,0.22)'; ctx.lineWidth = 1;
             roundRect(ctx, stripX, stripY, stripW, stripH, 14); ctx.stroke();
-            ctx.fillStyle = 'rgba(5,6,8,0.35)';
+            ctx.fillStyle = TA('bg', 0.35);
             roundRect(ctx, stripX, stripY, stripW, stripH, 14); ctx.fill();
 
             const colW = stripW / statItems.length;
