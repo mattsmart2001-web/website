@@ -1202,11 +1202,19 @@
             // season: the round list below them is a real record of what was
             // run and reads perfectly well in the past tense.
             const offSeason = !season && lastSeason;
+            // Named, not dated: a season running August to February does
+            // not belong to one calendar year, and "GTEC" is already all
+            // over the page so the prefix comes off.
+            const shortName = lastSeason
+                ? (String(lastSeason.name || '')
+                    .replace(/^\s*GTEC\s*/i, '').replace(/^Championship\s*/i, '').trim()
+                   || `${lastSeason.year} Season`)
+                : '';
             if (offSeason) {
                 const eyebrow = document.getElementById('rounds-eyebrow');
                 const lead    = document.getElementById('rounds-lead');
                 const cta     = document.getElementById('cta-lead');
-                if (eyebrow) eyebrow.textContent = `${lastSeason.year} Season · Complete`;
+                if (eyebrow) eyebrow.textContent = `${shortName} · Complete`;
                 if (lead) lead.textContent = 'The first GTEC season took in eight of the most '
                     + 'demanding circuits in motorsport, across four continents. '
                     + 'Next season’s calendar is on the way.';
@@ -1221,7 +1229,7 @@
                 // off-season got an unexplained gap where the countdown had
                 // been, which reads like something failed to load.
                 if (cdLaunched && lastSeason) {
-                    cdLaunched.textContent = `${lastSeason.name} complete. `
+                    cdLaunched.textContent = `${shortName} complete. `
                         + `Next season’s calendar is on the way.`;
                     cdLaunched.style.display = 'block';
                 }

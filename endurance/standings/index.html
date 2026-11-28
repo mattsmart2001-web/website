@@ -1921,7 +1921,7 @@ function renderChampions() {
     };
 
     box.innerHTML = `<div class="champs-inner">
-        <div class="champs-eyebrow">${esc(_season.year + '')} Champions</div>
+        <div class="champs-eyebrow">Champions</div>
         <div class="champs-grid">
             ${dOk ? block('Drivers&rsquo; Champion', champD,
                 r => r.driver_name, r => r.driver_slug, '/endurance/drivers/?slug=',
@@ -1971,10 +1971,14 @@ async function load() {
     _seasonLive = !!season.is_active;
     renderSeasonPick(hasRows);
     document.getElementById('season-title').textContent = season.name;
-    document.getElementById('season-sub').textContent = `${season.year} Championship · ${
+    // No year here. The title directly above is the season's own name, so
+    // a year would be both a repetition and a slightly wrong one: a
+    // season that starts in August and finishes the following February
+    // is not really "a 2026 season".
+    document.getElementById('season-sub').textContent =
         _seasonLive ? 'Live standings'
                     : hasRows.has(season.id) ? 'Final standings'
-                    : 'Not started yet'}`;
+                    : 'Not started yet';
 
     const [d, t, ratings, perEvent, remainingRes, driverMfrs, deds, seasonEvents, myUser] = await Promise.all([
         sb.from('driver_standings').select('*').eq('season_id', season.id),

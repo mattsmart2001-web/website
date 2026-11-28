@@ -273,10 +273,15 @@ async function init() {
     document.getElementById('back-link').href = `/endurance/drivers/?slug=${esc(slug)}`;
     document.title = `${driver.display_name}'s Season Wrapped | GTEC`;
 
-    const [{ data: activeSeason }, { data: standingsRows }] = await Promise.all([
-        sb.from('seasons').select('id, year').eq('is_active', true).maybeSingle(),
+    const [{ data: allSeasons }, { data: standingsRows }] = await Promise.all([
+        // Every season rather than just the active one, so the season can
+        // be named rather than dated, and so two seasons left active by
+        // mistake cannot make this throw the way maybeSingle would.
+        sb.from('seasons').select('id, year, name, is_active'),
         sb.from('driver_standings').select('*').eq('driver_id', driver.id).order('season_year', { ascending: false }),
     ]);
+
+    const activeSeason = (allSeasons || []).find(s => s.is_active) || null;
 
     let targetStanding = null;
     if (activeSeason) targetStanding = (standingsRows || []).find(s => s.season_id === activeSeason.id) || null;
@@ -286,6 +291,24 @@ async function init() {
 
     const targetSeasonId = targetStanding.season_id;
     const targetSeasonYear = targetStanding.season_year;
+    /* The season by name rather than by year.
+
+       "2026 Final Season" reads as the last season there will ever be,
+       and the year is not even reliable shorthand: Season 1 runs from
+       August into the following February, so a season can straddle new
+       year and the number on it means little. The name is what everyone
+       calls it anyway.
+
+       The league prefix is dropped because the card already says GTEC
+       above it, and "GTEC · GTEC Championship Season 1" is nobody's idea
+       of a caption. Anything the strip does not recognise is left exactly
+       as it was entered. */
+    const targetSeason = (allSeasons || []).find(s => s.id === targetSeasonId) || null;
+    const shortSeason = (name) => {
+        const s = String(name || '').replace(/^\s*GTEC\s*/i, '').replace(/^Championship\s*/i, '').trim();
+        return s || String(name || '').trim();
+    };
+    const seasonName = shortSeason(targetSeason?.name) || `${targetSeasonYear} Season`;
     const prevStanding = (standingsRows || []).find(s => s.season_year === targetSeasonYear - 1) || null;
 
     const [lockedCardRes, resultRowsRes, ratingRowsRes, fieldRes, teammatesRes] = await Promise.all([
@@ -360,7 +383,7 @@ async function init() {
     const archetype = classifyArchetype(stats);
 
     renderWrapped({
-        driver, isFinal, targetSeasonYear, headline,
+        driver, isFinal, targetSeasonYear, seasonName, headline,
         laps, dnfs, distinctSplits, best,
         eloFirst, eloLast, tierFirst, tierLast,
         prevPoints: prevStanding ? Number(prevStanding.points || 0) : null,
@@ -375,13 +398,13 @@ async function init() {
 // ============================================================
 function renderWrapped(d) {
     const h = d.headline;
-    const seasonLabel = d.isFinal ? `${d.targetSeasonYear} Final Season` : `${d.targetSeasonYear} Season · So Far`;
+    const seasonLabel = d.isFinal ? `${d.seasonName} · Final` : `${d.seasonName} · So Far`;
 
     const slidesHTML = [
         // Intro
         `<div class="slide s-intro active" data-slide>
             ${d.isFinal ? '<div class="final-badge">Final</div>' : ''}
-            <div class="eyebrow">GTEC · ${d.targetSeasonYear} Season</div>
+            <div class="eyebrow">GTEC · ${esc(d.seasonName)}</div>
             <div class="big huge fit-line" data-fit-min="18">${esc(d.driver.display_name.toUpperCase())}</div>
             <div class="sub">${d.isFinal ? 'Your season, wrapped up.' : 'Your season, so far.'} Tap to begin.</div>
             <button class="start-btn" id="startBtn">▶ Start</button>
@@ -537,9 +560,10 @@ function wireSaveCard(d) {
         },
         stats: { elo: h.elo, tier: h.tier, points: h.points, wins: h.wins, podiums: h.podiums, races: h.races },
         buttonEl: btn,
-        eyebrow: `${d.targetSeasonYear} SEASON`,
-        title: `${d.targetSeasonYear} Season Card`,
-        fnamePart: String(d.targetSeasonYear),
+        eyebrow: d.seasonName.toUpperCase(),
+        title: `${d.seasonName} Card`,
+        fnamePart: d.seasonName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+            || String(d.targetSeasonYear),
     }));
 }
 
