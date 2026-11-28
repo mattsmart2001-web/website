@@ -966,9 +966,9 @@
 
 <section class="gtec-section alt">
     <div class="gtec-wrap">
-        <div class="gtec-eyebrow reveal">2026 Inaugural Season</div>
+        <div class="gtec-eyebrow reveal" id="rounds-eyebrow">2026 Inaugural Season</div>
         <h2 class="gtec-h2 reveal reveal-delay-1">Eight rounds. Eight legendary venues.</h2>
-        <p class="gtec-section-lead reveal reveal-delay-2">
+        <p class="gtec-section-lead reveal reveal-delay-2" id="rounds-lead">
             The first GTEC season visits eight of the most demanding circuits
             in motorsport, across four continents. Calendar provisional,
             subject to confirmation.
@@ -1093,7 +1093,7 @@
 <section class="cta-section">
     <div class="gtec-eyebrow">Applications Open</div>
     <h2 class="gtec-h2">Be on the grid.</h2>
-    <p class="gtec-section-lead" style="margin: 1.25rem auto 0">
+    <p class="gtec-section-lead" style="margin: 1.25rem auto 0" id="cta-lead">
         Driver and team applications are open now for Season 1.
         Spaces are limited. Submit your application and secure your place on the grid.
     </p>
@@ -1178,12 +1178,55 @@
             const cdLaunched = document.getElementById('cd-launched');
             if (!cdWrap) return;
 
-            const { data: season } = await sb.from('seasons')
-                .select('id')
-                .eq('is_active', true)
-                .maybeSingle();
+            // Every season, not just the active one. Between seasons there
+            // is no active row at all, and the page used to simply drop the
+            // whole block and carry on describing a season that had
+            // already finished as though it were about to start.
+            const [{ data: allSeasons }, { data: ranRows }] = await Promise.all([
+                sb.from('seasons').select('id, name, year, is_active')
+                    .order('year', { ascending: false }),
+                // Which seasons have actually been raced. Without this,
+                // creating next year's calendar would have the homepage
+                // announce that season complete before it had started,
+                // because it would simply be the most recent row.
+                sb.from('events').select('season_id').eq('status', 'completed'),
+            ]);
+            const ran = new Set((ranRows || []).map(r => r.season_id));
+            const season = (allSeasons || []).find(s => s.is_active) || null;
+            const lastSeason = season
+                || (allSeasons || []).find(s => ran.has(s.id))
+                || null;
 
-            if (!season) { cdBlock.style.display = 'none'; return; }
+            // The copy that goes stale the day a season ends, re-pointed at
+            // whatever is actually true. Kept to the two lines that name a
+            // season: the round list below them is a real record of what was
+            // run and reads perfectly well in the past tense.
+            const offSeason = !season && lastSeason;
+            if (offSeason) {
+                const eyebrow = document.getElementById('rounds-eyebrow');
+                const lead    = document.getElementById('rounds-lead');
+                const cta     = document.getElementById('cta-lead');
+                if (eyebrow) eyebrow.textContent = `${lastSeason.year} Season · Complete`;
+                if (lead) lead.textContent = 'The first GTEC season took in eight of the most '
+                    + 'demanding circuits in motorsport, across four continents. '
+                    + 'Next season’s calendar is on the way.';
+                if (cta) cta.textContent = 'Driver and team applications are open now for next '
+                    + 'season. Spaces are limited. Submit your application and secure your '
+                    + 'place on the grid.';
+            }
+
+            if (!season) {
+                cdBlock.style.display = 'none';
+                // Say it rather than show nothing. A visitor arriving in the
+                // off-season got an unexplained gap where the countdown had
+                // been, which reads like something failed to load.
+                if (cdLaunched && lastSeason) {
+                    cdLaunched.textContent = `${lastSeason.name} complete. `
+                        + `Next season’s calendar is on the way.`;
+                    cdLaunched.style.display = 'block';
+                }
+                return;
+            }
 
             const { data: events } = await sb.from('events')
                 .select('round, name, circuit_name, starts_at, status')

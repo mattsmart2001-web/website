@@ -416,27 +416,47 @@ document.getElementById('field-nationality').innerHTML = window.gtecCountryOptio
         season = r?.data || null;
     } catch (e) { /* leave null */ }
 
-    // Has the active season started racing? Try the RPC first; if
-    // it's not available (migration 67 not applied), fall back to a
-    // direct existence check that anyone can run.
+    // Has the active season actually started racing?
+    //
+    // This used to ask is_team_window_open() first and treat a closed
+    // window as "racing has started". That was fair when the window shut
+    // on the first result, but migration 126 changed the rule: the window
+    // is now closed for the whole of an active season, pre-season
+    // included. So a brand new season with no races run reported itself
+    // as already underway, and told applicants they had missed points
+    // that nobody had scored yet.
+    //
+    // One result existing is the actual question, so that is all this
+    // asks now.
     let racingStarted = false;
     if (season) {
         try {
-            const r = await sb.rpc('is_team_window_open');
-            if (r?.data === false) racingStarted = true;
-        } catch (e) { /* RPC not yet deployed, fall back */ }
-        if (!racingStarted) {
-            try {
-                const r = await sb.from('results')
-                    .select('id, events!inner(season_id)', { head: true, count: 'exact' })
-                    .eq('events.season_id', season.id)
-                    .limit(1);
-                if ((r?.count ?? 0) > 0) racingStarted = true;
-            } catch (e) { /* leave false */ }
-        }
+            const r = await sb.from('results')
+                .select('id, events!inner(season_id)', { head: true, count: 'exact' })
+                .eq('events.season_id', season.id)
+                .limit(1);
+            if ((r?.count ?? 0) > 0) racingStarted = true;
+        } catch (e) { /* leave false: "on the way" is the safer wording */ }
     }
 
+    // Every round run, but the season not switched off yet. That gap is
+    // days long in practice, while late penalties and corrections land,
+    // and during it the page was telling applicants there was "plenty of
+    // season still to come" when there was none left at all.
+    let seasonDone = false;
     if (season && racingStarted) {
+        try {
+            const r = await sb.from('events')
+                .select('id', { head: true, count: 'exact' })
+                .eq('season_id', season.id)
+                .in('status', ['scheduled', 'in_progress']);
+            seasonDone = (r?.count ?? 1) === 0;
+        } catch (e) { /* leave false: the old wording is the safer guess */ }
+    }
+
+    if (season && seasonDone) {
+        body.innerHTML = `The <strong>${esc(season.name || 'current season')}</strong> has finished. Applications are open for the next one, so apply now (as a driver or as a team) and you'll be on the grid from the first round.`;
+    } else if (season && racingStarted) {
         body.innerHTML = `The <strong>${esc(season.name || 'current season')}</strong> is already underway. You're welcome to apply now (as a driver or as a team). You'll race from the next available round and won't carry prior-round points for this season. Plenty of season still to come.`;
     } else if (season) {
         body.innerHTML = `The <strong>${esc(season.name || 'current season')}</strong> is on the way. You'll be on the grid from the first round.`;
