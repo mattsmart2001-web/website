@@ -132,6 +132,66 @@
         }
         .hero-sub { color: var(--muted); font-size: 0.88rem; }
 
+        /* Season picker. Only drawn once there is more than one season to
+           choose between, because a dropdown holding a single option is
+           furniture rather than a control. */
+        .season-pick { margin-top: 0.9rem; display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+        .season-pick label {
+            font-family: 'Orbitron', sans-serif; font-size: 0.56rem;
+            letter-spacing: 0.3em; text-transform: uppercase; color: var(--muted);
+        }
+        .season-pick select {
+            padding: 0.45rem 0.7rem; background: var(--bg-2);
+            border: 1px solid var(--border); border-radius: 8px;
+            color: var(--text); font-size: 0.85rem; cursor: pointer;
+        }
+
+        /* The champions block, shown at the head of a season that is over.
+           Deliberately not a card like everything else on the page: a
+           season has one winner and the whole point is that it does not
+           read as another row of the table. */
+        .champs {
+            max-width: 1100px;
+            margin: 0 auto 0.5rem;
+            padding: 0 2rem;
+        }
+        .champs-inner {
+            border: 1px solid rgba(255, 209, 102, 0.35);
+            border-radius: 14px;
+            padding: 1.3rem 1.5rem;
+            background:
+                radial-gradient(120% 140% at 0% 0%, rgba(255, 209, 102, 0.11), transparent 60%),
+                var(--bg-1);
+        }
+        .champs-eyebrow {
+            font-family: 'Orbitron', sans-serif; font-size: 0.56rem;
+            letter-spacing: 0.34em; text-transform: uppercase;
+            color: var(--gold); margin-bottom: 0.9rem; text-indent: 0.34em;
+        }
+        .champs-grid { display: flex; gap: 2.5rem; flex-wrap: wrap; }
+        .champ { display: flex; align-items: center; gap: 0.8rem; min-width: 0; }
+        .champ-cup { font-size: 1.6rem; line-height: 1; flex: 0 0 auto; }
+        .champ-who { min-width: 0; }
+        .champ-role {
+            font-family: 'Orbitron', sans-serif; font-size: 0.52rem;
+            letter-spacing: 0.26em; text-transform: uppercase; color: var(--muted);
+            margin-bottom: 0.25rem;
+        }
+        .champ-name {
+            font-family: 'Anton', sans-serif; font-size: 1.35rem;
+            letter-spacing: 0.03em; text-transform: uppercase; line-height: 1.05;
+            color: var(--text); text-decoration: none; display: block;
+        }
+        a.champ-name:hover { color: var(--gold); }
+        .champ-sub { font-size: 0.76rem; color: var(--muted); margin-top: 0.2rem; }
+        /* A shared title, which the rules allow for, so both names are
+           given rather than one picked arbitrarily. */
+        .champ-shared { font-size: 0.76rem; color: var(--muted); }
+        @media (max-width: 600px) {
+            .champs { padding: 0 1rem; }
+            .champs-grid { gap: 1.3rem; flex-direction: column; }
+        }
+
         /* Tabs */
         .tab-bar {
             display: flex;
@@ -688,7 +748,13 @@
     <div class="hero-eyebrow">Championship</div>
     <div class="hero-title" id="season-title">Standings</div>
     <div class="hero-sub" id="season-sub">&nbsp;</div>
+    <div class="season-pick" id="season-pick" hidden>
+        <label for="pick-season">Season</label>
+        <select id="pick-season" onchange="pickSeason(this.value)"></select>
+    </div>
 </div>
+
+<div class="champs" id="champs" hidden></div>
 
 <div class="tab-bar">
     <button class="tab active" data-tab="drivers" onclick="setTab('drivers')">Drivers</button>
@@ -825,7 +891,7 @@ function podiumSpot(d, place, leaderPts) {
     const crown = place === 1 ? '<div class="pod-crown">👑</div>' : '';
     const gapNum = leaderPts - pts;
     const gap = place === 1
-        ? '<div class="podium-gap leader">★ Leader</div>'
+        ? `<div class="podium-gap leader">★ ${topWord()}</div>`
         : `<div class="podium-gap">−${gapNum.toFixed(gapNum % 1 === 0 ? 0 : 1)}</div>`;
     return `<div class="podium-spot spot-${place}">
         <a class="podium-driver" href="/endurance/drivers/?slug=${esc(d.driver_slug)}">
@@ -885,7 +951,7 @@ function teamPodiumSpot(t, place, leaderPts) {
     const crown = place === 1 ? '<div class="pod-crown">👑</div>' : '';
     const gapNum = leaderPts - pts;
     const gap = place === 1
-        ? '<div class="podium-gap leader">★ Leader</div>'
+        ? `<div class="podium-gap leader">★ ${topWord()}</div>`
         : `<div class="podium-gap">−${gapNum.toFixed(gapNum % 1 === 0 ? 0 : 1)}</div>`;
     const sub = t.manufacturer_name ? `<div class="podium-sub">${esc(t.manufacturer_name)}</div>` : '';
     return `<div class="podium-spot spot-${place}">
@@ -988,7 +1054,7 @@ function renderDrivers(panel) {
             : (soloMfrName ? `<div class="meta-line">${mfrBadge(soloMfrLogo, soloMfrColor, soloMfrName)}<em style="opacity:0.75">Solo</em> · ${esc(soloMfrName)}</div>` : '');
         const movement = movementHTML(pos, _prevDriverRank[d.driver_id]);
         const leaderTag = pos === 1
-            ? `<span class="leader-tag">★ Leader</span>`
+            ? `<span class="leader-tag">★ ${topWord()}</span>`
             : '';
         const isMe = d.driver_id === _btMyId;
         const meTag = isMe ? `<span class="me-tag">You</span>` : '';
@@ -1001,7 +1067,7 @@ function renderDrivers(panel) {
             : '';
         const points = Number(d.points) || 0;
         const gap = pos === 1
-            ? `<span class="leader-pip">LEADER</span>`
+            ? `<span class="leader-pip">${topWord().toUpperCase()}</span>`
             : `<span class="points-gap">−${(leaderPoints - points).toFixed(points % 1 === 0 && leaderPoints % 1 === 0 ? 0 : 1)}</span>${battleFlag(points, _drivers[i - 1])}`;
         return `<tr class="driver-row ${rankCls(pos)}${isMe ? ' driver-row-me' : ''}" data-driver-id="${esc(d.driver_id)}">
             <td class="${posCls(pos)}" style="${d.brand_color ? `border-left:3px solid ${esc(d.brand_color)}` : 'border-left:3px solid transparent'}">
@@ -1075,10 +1141,10 @@ function renderTeams(panel) {
         const mfrLine = t.manufacturer_name
             ? `<div class="meta-line">${mfrBadge(t.manufacturer_logo_url, t.brand_color, t.manufacturer_name, { size: 'lg' })}${esc(t.manufacturer_name)}</div>`
             : '';
-        const leaderTag = pos === 1 ? `<span class="leader-tag">★ Leader</span>` : '';
+        const leaderTag = pos === 1 ? `<span class="leader-tag">★ ${topWord()}</span>` : '';
         const points = Number(t.points) || 0;
         const gap = pos === 1
-            ? `<span class="leader-pip">LEADER</span>`
+            ? `<span class="leader-pip">${topWord().toUpperCase()}</span>`
             : `<span class="points-gap">−${(leaderPoints - points).toFixed(points % 1 === 0 && leaderPoints % 1 === 0 ? 0 : 1)}</span>${battleFlag(points, _teams[i - 1])}`;
         return `<tr class="${rankCls(pos)}">
             <td class="${posCls(pos)}" style="${t.brand_color ? `border-left:3px solid ${esc(t.brand_color)}` : 'border-left:3px solid transparent'}">
@@ -1148,7 +1214,7 @@ function renderManufacturers(panel) {
         const pos = i + 1;
         const points = Number(m.points) || 0;
         const gap = pos === 1
-            ? `<span class="leader-pip">LEADER</span>`
+            ? `<span class="leader-pip">${topWord().toUpperCase()}</span>`
             : `<span class="points-gap">−${(leaderPoints - points).toFixed(points % 1 === 0 && leaderPoints % 1 === 0 ? 0 : 1)}</span>`;
         return `<tr class="${rankCls(pos)} mfr-row" onclick="openMfr('${esc(m.id)}')" title="View ${esc(m.name)} drivers">
             <td class="${posCls(pos)}" style="${m.color ? `border-left:3px solid ${esc(m.color)}` : 'border-left:3px solid transparent'}">${pos}</td>
@@ -1761,21 +1827,154 @@ function renderForm(panel) {
         <p style="font-size:0.72rem;color:var(--muted);margin-top:0.85rem;padding:0 0.25rem">Form = ${_formMetric === 'points' ? `net points scored over the last ${K} completed round${K === 1 ? '' : 's'}. The bars show each of the last ${Math.min(5, _btLastIdx + 1)} round${Math.min(5, _btLastIdx + 1) === 1 ? '' : 's'} on one shared scale, so taller means more.` : `change in ELO across the last ${K} completed round${K === 1 ? '' : 's'}, from the DR/SR seed onward. Steeper lines mean a bigger swing; every line shares the same scale.`}</p>`;
 }
 
+/**
+ * Which season the page is showing, and how you change it.
+ *
+ * This used to ask for the active season and nothing else, so the day a
+ * season was switched off its table vanished from the site with no way
+ * back to it, and the page said "Coming Soon" as though the league had
+ * never happened. Now every season is fetched and the page opens on the
+ * active one, or on the most recent if none is active, which is the
+ * state the league sits in between seasons.
+ */
+let _seasons = [], _seasonId = null, _seasonLive = false;
+
+/* The same P1 row means two different things depending on whether the
+   season is still running. "Leader" is right up to the flag and wrong
+   after it: once a season is over that driver is the champion, and the
+   table should say so. Not used on the Nations board, where the ranking
+   is average points per driver and "champion" would be claiming a title
+   the league does not award. */
+const topWord = () => _seasonLive ? 'Leader' : 'Champion';
+
+async function pickSeason(id) {
+    if (!id || id === _seasonId) return;
+    _seasonId = id;
+    document.getElementById('panel').innerHTML = '<div class="loading">Loading…</div>';
+    await load();
+}
+
+function renderSeasonPick(hasRows) {
+    const wrap = document.getElementById('season-pick');
+    const sel = document.getElementById('pick-season');
+    if (!wrap || !sel) return;
+    // One season is not a choice, so the control stays out of the way
+    // until there is a second one to switch to.
+    wrap.hidden = _seasons.length < 2;
+    if (wrap.hidden) return;
+    // A season nobody has raced is not "Final", it is next year's
+    // calendar sitting there waiting. Only a finished season that has
+    // results gets called final.
+    const tag = s => s.is_active ? '' : (hasRows.has(s.id) ? ' · Final' : ' · Upcoming');
+    sel.innerHTML = _seasons.map(s =>
+        `<option value="${s.id}" ${s.id === _seasonId ? 'selected' : ''}>${esc(s.name)}${
+            tag(s)}</option>`).join('');
+}
+
+/**
+ * The champions, at the head of a season that is over.
+ *
+ * Computed from the final table rather than declared anywhere, so a late
+ * results correction moves the crown on its own and there is no second
+ * copy of the answer to go stale. Nothing is shown while a season is
+ * still running: a leader is not a champion.
+ *
+ * Ties are named rather than broken. The table below has tiebreaks and
+ * will always put somebody first, but two drivers genuinely level on
+ * points, wins and podiums have shared the title, and quietly crowning
+ * whichever one sorted first would be the site inventing a result.
+ */
+function renderChampions() {
+    const box = document.getElementById('champs');
+    if (!box) return;
+    if (_seasonLive || (!_drivers.length && !_teams.length)) { box.hidden = true; box.innerHTML = ''; return; }
+
+    const level = (a, b) => Number(a.points) === Number(b.points)
+        && Number(a.wins || 0) === Number(b.wins || 0)
+        && Number(a.podiums || 0) === Number(b.podiums || 0);
+    const topOf = list => list.length ? list.filter(r => level(r, list[0])) : [];
+
+    const champD = topOf(_drivers), champT = topOf(_teams);
+    // A season with no points scored has no champion, only an empty table.
+    const scored = r => Number(r.points) > 0;
+    const dOk = champD.length && champD.some(scored);
+    const tOk = champT.length && champT.some(scored);
+    if (!dOk && !tOk) { box.hidden = true; box.innerHTML = ''; return; }
+
+    const pts = n => Number(n).toFixed(Number(n) % 1 === 0 ? 0 : 1);
+    const block = (role, rows, nameOf, slugOf, href, sub) => {
+        if (!rows.length) return '';
+        const names = rows.map(r => {
+            const slug = slugOf(r);
+            const label = esc(nameOf(r) || '—');
+            return slug ? `<a class="champ-name" href="${href}${encodeURIComponent(slug)}">${label}</a>`
+                        : `<span class="champ-name">${label}</span>`;
+        }).join('');
+        return `<div class="champ">
+            <div class="champ-cup" aria-hidden="true">&#127942;</div>
+            <div class="champ-who">
+                <div class="champ-role">${role}${rows.length > 1 ? ' · Shared' : ''}</div>
+                ${names}
+                <div class="champ-sub">${sub(rows[0])}</div>
+            </div>
+        </div>`;
+    };
+
+    box.innerHTML = `<div class="champs-inner">
+        <div class="champs-eyebrow">${esc(_season.year + '')} Champions</div>
+        <div class="champs-grid">
+            ${dOk ? block('Drivers&rsquo; Champion', champD,
+                r => r.driver_name, r => r.driver_slug, '/endurance/drivers/?slug=',
+                r => `${pts(r.points)} pts · ${r.wins || 0} win${Number(r.wins) === 1 ? '' : 's'}`
+                     + (r.team_name ? ` · ${esc(r.team_name)}` : '')) : ''}
+            ${tOk ? block('Teams&rsquo; Champion', champT,
+                r => r.team_name, r => r.team_slug, '/endurance/teams/?slug=',
+                r => `${pts(r.points)} pts · ${r.wins || 0} win${Number(r.wins) === 1 ? '' : 's'}`
+                     + (r.manufacturer_name ? ` · ${esc(r.manufacturer_name)}` : '')) : ''}
+        </div>
+    </div>`;
+    box.hidden = false;
+}
+
 async function load() {
-    const { data: season } = await sb.from('seasons')
-        .select('id, name, year, points_systems(points, pole_points, fastest_lap_points)')
-        .eq('is_active', true)
-        .maybeSingle();
+    // Newest first, so "most recent" is simply the first row. The second
+    // query is one row per driver per season, which is small, and it is
+    // only here to answer "which seasons have anybody in them".
+    const [{ data: seasons }, { data: scored }] = await Promise.all([
+        sb.from('seasons')
+            .select('id, name, year, is_active, points_systems(points, pole_points, fastest_lap_points)')
+            .order('year', { ascending: false }),
+        sb.from('driver_standings').select('season_id'),
+    ]);
+    _seasons = seasons || [];
+    const hasRows = new Set((scored || []).map(r => r.season_id));
+
+    // Pick order: whatever was asked for, then the live season, then the
+    // most recent season that anybody actually raced, then the most
+    // recent of any kind. The third step matters between seasons: with
+    // next year's calendar already created but not yet started, "most
+    // recent" alone would open on an empty table and hide the season
+    // that just finished.
+    const season = (_seasonId && _seasons.find(s => s.id === _seasonId))
+        || _seasons.find(s => s.is_active)
+        || _seasons.find(s => hasRows.has(s.id))
+        || _seasons[0];
 
     if (!season) {
-        document.getElementById('season-sub').textContent = 'No active season.';
+        document.getElementById('season-sub').textContent = 'No seasons yet.';
         document.getElementById('panel').innerHTML =
-            `<div class="state-msg"><h3>Coming Soon</h3><p>Standings will appear here once the season is set up.</p></div>`;
+            `<div class="state-msg"><h3>Coming Soon</h3><p>Standings will appear here once the first season is set up.</p></div>`;
         return;
     }
     _season = season;
+    _seasonId = season.id;
+    _seasonLive = !!season.is_active;
+    renderSeasonPick(hasRows);
     document.getElementById('season-title').textContent = season.name;
-    document.getElementById('season-sub').textContent = `${season.year} Championship · Live standings`;
+    document.getElementById('season-sub').textContent = `${season.year} Championship · ${
+        _seasonLive ? 'Live standings'
+                    : hasRows.has(season.id) ? 'Final standings'
+                    : 'Not started yet'}`;
 
     const [d, t, ratings, perEvent, remainingRes, driverMfrs, deds, seasonEvents, myUser] = await Promise.all([
         sb.from('driver_standings').select('*').eq('season_id', season.id),
@@ -1895,6 +2094,8 @@ async function load() {
     _drivers = (d.data || []).sort((a, b) =>
         (b.points - a.points) || (b.wins - a.wins) || (b.podiums - a.podiums) || tieCompare(a, b));
     _teams   = (t.data || []).sort((a, b) => (b.points - a.points) || (b.wins - a.wins) || (b.podiums - a.podiums));
+
+    renderChampions();
 
     // Form guide — each driver's last few rounds (chronological), from the
     // same per-event rows used for movement arrows.

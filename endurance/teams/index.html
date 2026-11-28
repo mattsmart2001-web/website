@@ -207,6 +207,10 @@
         .stat-label { font-size: 0.58rem; font-weight: 700; letter-spacing: 0.22em; text-transform: uppercase; color: var(--muted); margin-bottom: 0.35rem; }
         .stat-value { font-family: 'Anton', sans-serif; font-size: 1.6rem; line-height: 1; }
         .stat-value.gold { background: linear-gradient(180deg, #fff 0%, var(--gold) 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+        /* Trophy against a season this team won. Sized down from the
+           emoji's natural weight so it sits beside the year rather than
+           shouting over it. */
+        .season-crown { font-size: 0.82em; margin-left: 0.3em; }
 
         /* Season Stakes — best/worst possible finish still open, shown
            for every team, not just the title fight. */
@@ -581,7 +585,7 @@ async function showProfile() {
     document.title = `${team.name} | GTEC`;
 
     // Current drivers + season standings in parallel
-    const [driversRes, standingsRes, seasonStakes] = await Promise.all([
+    const [driversRes, standingsRes, seasonStakes, allStandingsRes, seasonsRes] = await Promise.all([
         sb.from('drivers')
             .select('id, display_name, slug, nationality, career_number, photo_url')
             .eq('current_team_id', team.id)
@@ -591,10 +595,40 @@ async function showProfile() {
             .eq('team_id', team.id)
             .order('season_year', { ascending: false }),
         fetchTeamSeasonStakes(team.id),
+        // The whole table, every team, so this team's finishing position
+        // in each season can be worked out. One row per team per season,
+        // so it stays small.
+        sb.from('team_standings').select('team_id, season_id, points, wins, podiums'),
+        sb.from('seasons').select('id, is_active'),
     ]);
 
     const drivers  = driversRes.data  || [];
     const standings = standingsRes.data || [];
+
+    /* Which seasons this team actually won.
+
+       Only finished seasons count: leading a championship in progress is
+       not a title, and showing a trophy for one would be the site calling
+       a result before it happened. A genuine tie on points, wins and
+       podiums is a shared title and both teams get it, matching how the
+       standings page crowns its champions. */
+    const liveSeasons = new Set((seasonsRes.data || [])
+        .filter(s => s.is_active).map(s => s.id));
+    const bySeason = {};
+    (allStandingsRes.data || []).forEach(r => {
+        (bySeason[r.season_id] = bySeason[r.season_id] || []).push(r);
+    });
+    const titleSeasons = new Set();
+    Object.entries(bySeason).forEach(([sid, rows]) => {
+        if (liveSeasons.has(sid)) return;
+        rows.sort((a, b) => (b.points - a.points) || (b.wins - a.wins) || (b.podiums - a.podiums));
+        const best = rows[0];
+        if (!best || Number(best.points) <= 0) return;      // nobody scored, nobody won
+        rows.filter(r => Number(r.points) === Number(best.points)
+                      && Number(r.wins || 0) === Number(best.wins || 0)
+                      && Number(r.podiums || 0) === Number(best.podiums || 0))
+            .forEach(r => { if (r.team_id === team.id) titleSeasons.add(sid); });
+    });
 
     // Career totals
     const totals = standings.reduce((acc, s) => {
@@ -677,7 +711,8 @@ async function showProfile() {
                     </tr></thead>
                     <tbody>
                         ${standings.map(s => `<tr>
-                            <td>${s.season_year}</td>
+                            <td>${s.season_year}${titleSeasons.has(s.season_id)
+                                ? ` <span class="season-crown" title="Teams' Champion">&#127942;</span>` : ''}</td>
                             <td class="muted">${s.manufacturer_name ? `${mfrBadge(s.manufacturer_logo_url, s.brand_color, s.manufacturer_name)} ${esc(s.manufacturer_name)}` : '—'}</td>
                             <td class="right pts">${s.points}</td>
                             <td class="right muted">${s.races}</td>
@@ -714,6 +749,7 @@ async function showProfile() {
                 <div class="stat-item"><div class="stat-label">Wins</div><div class="stat-value">${totals.wins}</div></div>
                 <div class="stat-item"><div class="stat-label">Podiums</div><div class="stat-value">${totals.podiums}</div></div>
                 <div class="stat-item hide-mob"><div class="stat-label">Poles</div><div class="stat-value">${totals.poles}</div></div>
+                ${titleSeasons.size ? `<div class="stat-item"><div class="stat-label">Titles</div><div class="stat-value gold">${titleSeasons.size}</div></div>` : ''}
                 <div class="stat-item hide-mob"><div class="stat-label">Seasons</div><div class="stat-value">${standings.length}</div></div>
             </div>` : ''}
 

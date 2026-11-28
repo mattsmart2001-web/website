@@ -521,14 +521,21 @@ function localTime(dt) {
 async function load() {
     const list = document.getElementById('event-list');
 
-    const { data: season } = await sb.from('seasons')
-        .select('id, name, year, starts_on, ends_on, description')
-        .eq('is_active', true)
-        .maybeSingle();
+    // The active season when there is one, otherwise the most recent.
+    // Between seasons this page used to say "Coming Soon" over an empty
+    // box, which reads as though the league has never run. Showing the
+    // season that just finished is both true and more use: the rounds,
+    // the circuits and the dates are all still worth looking at.
+    const { data: seasons } = await sb.from('seasons')
+        .select('id, name, year, starts_on, ends_on, description, is_active')
+        .order('year', { ascending: false });
+
+    const season = (seasons || []).find(s => s.is_active) || (seasons || [])[0];
+    const finished = season && !season.is_active;
 
     if (!season) {
-        document.getElementById('season-sub').textContent = 'No active season.';
-        list.innerHTML = `<div class="state-msg"><h3>Coming Soon</h3><p>The race calendar will appear here once the season is set up.</p></div>`;
+        document.getElementById('season-sub').textContent = 'No seasons yet.';
+        list.innerHTML = `<div class="state-msg"><h3>Coming Soon</h3><p>The race calendar will appear here once the first season is set up.</p></div>`;
         return;
     }
 
@@ -557,7 +564,12 @@ async function load() {
         : `${season.year} Season`;
 
     const subEl = document.getElementById('season-sub');
-    if (upcoming) {
+    if (finished) {
+        // Said plainly, so nobody reads a calendar of past dates as the
+        // schedule they are supposed to be entering.
+        subEl.innerHTML = `<span style="color:var(--gold);font-weight:600">Season complete</span> · ${range}`
+            + ` · next season to be announced`;
+    } else if (upcoming) {
         // Count calendar days, not exact hours — startDt carries the race's
         // actual kickoff time (e.g. 13:00 BST), which skewed Math.ceil into
         // rounding up an extra day versus the real date-to-date difference.
