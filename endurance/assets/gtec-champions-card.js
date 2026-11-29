@@ -374,8 +374,8 @@
         }
     };
     /* ================================================================
-       The full podium: top three drivers and top three teams, on one
-       centred, symmetrical card.
+       The final standings: top three drivers and top three teams, on
+       one centred, symmetrical card.
 
            window.gtecPodiumCard({
                season:  { name },
@@ -595,9 +595,9 @@
         setLS('0px');
 
         ctx.fillStyle = '#ffffff';
-        const tSize = fitText(ctx, 'FINAL PODIUM', PW_ - 220, 96, ANTON, 54);
+        const tSize = fitText(ctx, 'FINAL STANDINGS', PW_ - 220, 96, ANTON, 54);
         ctx.font = `400 ${tSize}px ${ANTON.stack}`;
-        ctx.fillText('FINAL PODIUM', PW_ / 2, 268);
+        ctx.fillText('FINAL STANDINGS', PW_ / 2, 268);
         ctx.textAlign = 'left';
 
         /* ---------- drivers ---------- */
@@ -648,10 +648,10 @@
             const blob = await canvasToBlob(canvas);
             const slug = (opts.season?.name || 'season').toLowerCase()
                 .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-            const file = new File([blob], `gtec-${slug}-podium.png`, { type: 'image/png' });
+            const file = new File([blob], `gtec-${slug}-final-standings.png`, { type: 'image/png' });
 
             if (navigator.canShare && navigator.canShare({ files: [file] })) {
-                await navigator.share({ files: [file], title: 'GTEC Final Podium' });
+                await navigator.share({ files: [file], title: 'GTEC Final Standings' });
                 if (btn) btn.textContent = 'Shared';
             } else {
                 const url = URL.createObjectURL(blob);
