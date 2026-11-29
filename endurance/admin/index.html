@@ -2250,6 +2250,40 @@ async function viewSeasonTeams(seasonId, seasonName) {
         ${soloSection}`;
 }
 
+// A team that named a car on its application gets that car on its season
+// registration, so the preference does not have to be copied across by
+// hand. Only on a first registration: an existing row is the admin's.
+//
+// The manufacturer is checked here rather than left to the database,
+// because the team_seasons trigger refuses a mismatch outright and would
+// take the whole registration down with it. A team whose marque has
+// changed since it applied simply starts on the default.
+async function teamCarPreferences(teamIds) {
+    const out = new Map();   // team id -> { carId, mfrId }
+    if (!teamIds.length) return out;
+    const { data } = await sb.from('applications')
+        .select('linked_team_id, preferred_car_id, created_at, manufacturer_cars(manufacturer_id, name)')
+        .eq('type', 'team')
+        .in('linked_team_id', teamIds)
+        .not('preferred_car_id', 'is', null)
+        .order('created_at', { ascending: false });
+    (data || []).forEach(a => {
+        if (out.has(a.linked_team_id)) return;   // the most recent application wins
+        out.set(a.linked_team_id, {
+            carId:   a.preferred_car_id,
+            mfrId:   a.manufacturer_cars?.manufacturer_id,
+            carName: a.manufacturer_cars?.name,
+        });
+    });
+    return out;
+}
+
+// Null unless the team asked for a car its registered manufacturer makes.
+function preferredCarFor(prefs, teamId, manufacturerId) {
+    const p = prefs.get(teamId);
+    return (p && p.mfrId && p.mfrId === manufacturerId) ? p.carId : null;
+}
+
 async function syncAllTeamsToSeason(seasonId) {
     const { data: existing } = await sb.from('team_seasons').select('team_id').eq('season_id', seasonId);
     const registered = new Set((existing || []).map(r => r.team_id));
@@ -2262,10 +2296,16 @@ async function syncAllTeamsToSeason(seasonId) {
     if (noMfr.length) msg += `\n\n${noMfr.map(t => t.name).join(', ')} ${noMfr.length === 1 ? 'has' : 'have'} no manufacturer set and will be skipped.`;
     if (!confirm(msg)) return;
 
-    const rows = toSync.map(t => ({ season_id: seasonId, team_id: t.id, manufacturer_id: t.manufacturer_id }));
+    const prefs = await teamCarPreferences(toSync.map(t => t.id));
+    const rows = toSync.map(t => ({
+        season_id: seasonId, team_id: t.id, manufacturer_id: t.manufacturer_id,
+        car_id: preferredCarFor(prefs, t.id, t.manufacturer_id),
+    }));
+    const withCar = rows.filter(r => r.car_id).length;
     const { error } = await sb.from('team_seasons').upsert(rows, { onConflict: 'team_id,season_id' });
     if (error) { toast(error.message, 'error'); return; }
-    toast(`${toSync.length} team${toSync.length !== 1 ? 's' : ''} synced.`, 'success');
+    toast(`${toSync.length} team${toSync.length !== 1 ? 's' : ''} synced.`
+        + (withCar ? ` ${withCar} on the car they applied for.` : ''), 'success');
     const { data: s } = await sb.from('seasons').select('name').eq('id', seasonId).single();
     await viewSeasonTeams(seasonId, s?.name || '');
 }
@@ -3876,21 +3916,28 @@ async function registerAllSeasonTeams(eventId, eventName, seasonId) {
     });
 
     if (orphans.length) {
+        const orphanPrefs = await teamCarPreferences(orphans.map(o => o.team_id));
         const tsRows = orphans.map(o => ({
             team_id: o.team_id,
             season_id: seasonId,
             manufacturer_id: o.manufacturer_id,
+            car_id: preferredCarFor(orphanPrefs, o.team_id, o.manufacturer_id),
         }));
         const { error: tsErr } = await sb.from('team_seasons').upsert(tsRows, { onConflict: 'team_id,season_id' });
         if (tsErr) { toast(`Auto-register team_seasons failed: ${tsErr.message}`, 'error'); return; }
         // Treat them as registered for the rest of this run.
         orphans.forEach(o => seasonRegisteredTeamIds.add(o.team_id));
         // Append to the ts list so they get entries below.
-        orphans.forEach(o => (ts || []).push({
-            team_id: o.team_id,
-            manufacturer_id: o.manufacturer_id,
-            manufacturers: { name: o.manufacturer_name },
-        }));
+        orphans.forEach(o => {
+            const carId = preferredCarFor(orphanPrefs, o.team_id, o.manufacturer_id);
+            (ts || []).push({
+                team_id: o.team_id,
+                manufacturer_id: o.manufacturer_id,
+                manufacturers: { name: o.manufacturer_name },
+                car_id: carId,
+                manufacturer_cars: carId ? { name: orphanPrefs.get(o.team_id)?.carName } : null,
+            });
+        });
     }
 
     // Existing team entries that have no drivers yet — left over from a
