@@ -91,8 +91,9 @@ function templateFor(emailType, app, claimUrl) {
                 subject: 'Application update — GTEC',
                 html: shell('Application Update', `
                     <h2 style="font-family:Impact,'Anton',sans-serif;font-size:24px;letter-spacing:0.04em;text-transform:uppercase;color:#ffd166;margin:0 0 18px">Thanks for applying, ${name}.</h2>
-                    <p>Unfortunately we're unable to offer you a seat in this season of GTEC. The grid filled up faster than we expected and we had to make some tough calls.</p>
-                    <p>You're welcome to apply again next season — and to follow this one from the sidelines.</p>
+                    <p>We're not able to offer you a seat this time round. It's a hard call to make and it isn't a judgement on you as a driver.</p>
+                    <p>Applications stay open, so please do put yourself forward again. In the meantime you're very welcome in the Discord and on the timing screens.</p>
+                    <p style="margin:24px 0"><a href="${DISCORD_URL}" style="display:inline-block;background:rgba(255,255,255,0.06);color:#f1f5f9;border:1px solid rgba(255,255,255,0.15);text-decoration:none;padding:12px 22px;border-radius:999px;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;font-size:12px">Join the SparksTheory Discord</a></p>
                     <p style="margin:24px 0;font-size:13px;color:#94a3b8">Thanks for your interest.</p>`),
             };
         default:
