@@ -1031,13 +1031,14 @@ function renderDrivers(panel) {
         const pos = i + 1;
         const num = d.career_number ? `<span class="career-num">#${d.career_number}</span>` : '';
         // Solo drivers have no team_name (and the view derives manufacturer
-        // via team_seasons, so it's null for them) — fall back to the
-        // driver's own manufacturer from driver_current_ratings so solo
-        // entries still show a manufacturer, like team drivers do.
+        // via team_seasons), so the standings view resolves it from the
+        // entry they actually raced. It used to fall back to the driver's
+        // CURRENT manufacturer, which quietly rewrote a finished season
+        // the moment that driver joined a team on another marque.
         const _rInfo = _ratingByDriver[d.driver_id];
-        const soloMfrName  = d.manufacturer_name     || _rInfo?.manufacturerName;
-        const soloMfrLogo  = d.manufacturer_logo_url || _rInfo?.manufacturerLogoUrl;
-        const soloMfrColor = d.brand_color           || _rInfo?.brandColor;
+        const soloMfrName  = d.manufacturer_name;
+        const soloMfrLogo  = d.manufacturer_logo_url;
+        const soloMfrColor = d.brand_color;
         const teamLine = d.team_name
             ? `<div class="meta-line">${mfrBadge(d.manufacturer_logo_url, d.brand_color, d.manufacturer_name, { size: 'lg' })}<span class="meta-team">${d.team_slug ? `<a href="/endurance/teams/?slug=${esc(d.team_slug)}" style="color:inherit;text-decoration:none" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='inherit'">${esc(d.team_name)}</a>` : esc(d.team_name)}${d.manufacturer_name ? ` · ${esc(d.manufacturer_name)}` : ''}</span></div>`
             : (soloMfrName ? `<div class="meta-line">${mfrBadge(soloMfrLogo, soloMfrColor, soloMfrName)}<em style="opacity:0.75">Solo</em> · ${esc(soloMfrName)}</div>` : '');
@@ -1282,7 +1283,7 @@ function renderMfrDetail(panel) {
     const m = _manufacturers.find(x => x.id === _mfrDetail);
     if (!m) { _mfrDetail = null; renderManufacturers(panel); return; }
 
-    const list = _driverRowsFor(d => (d.manufacturer_id || _ratingByDriver[d.driver_id]?.manufacturerId) === m.id);
+    const list = _driverRowsFor(d => d.manufacturer_id === m.id);
     panel.innerHTML = `
         <div class="mfr-detail-head">
             <button class="mfr-back" onclick="closeMfr()">‹ All manufacturers</button>
@@ -1759,10 +1760,11 @@ function renderForm(panel) {
     const body = rows.map((r, i) => {
         const pos = i + 1, d = r.d, id = r.id, _rInfo = _ratingByDriver[id];
         const num = d.career_number ? `<span class="career-num">#${d.career_number}</span>` : '';
-        const soloMfrName = d.manufacturer_name || _rInfo?.manufacturerName;
+        // The season's marque, never the driver's current one.
+        const soloMfrName = d.manufacturer_name;
         const teamLine = d.team_name
             ? `<div class="meta-line">${mfrBadge(d.manufacturer_logo_url, d.brand_color, d.manufacturer_name)}${d.team_slug ? `<a href="/endurance/teams/?slug=${esc(d.team_slug)}" style="color:inherit;text-decoration:none">${esc(d.team_name)}</a>` : esc(d.team_name)}</div>`
-            : (soloMfrName ? `<div class="meta-line">${mfrBadge(_rInfo?.manufacturerLogoUrl, _rInfo?.brandColor, soloMfrName)}<em style="opacity:0.75">Solo</em></div>` : '');
+            : (soloMfrName ? `<div class="meta-line">${mfrBadge(d.manufacturer_logo_url, d.brand_color, soloMfrName)}<em style="opacity:0.75">Solo</em></div>` : '');
         const spark = _formMetric === 'points' ? sparkBars(_lastRoundPts(id, 5), ptsScaleMax) : sparkLine(_eloSpark(id, 6), eloScaleMax);
         // The ranked figure, plus a "vs championship position" line so a
         // low-standing driver on a tear stands out.
@@ -2010,19 +2012,16 @@ async function load() {
     (ratings.data || []).forEach(r => {
         _ratingByDriver[r.driver_id] = { rating: r.rating, rated: !!r.last_rated_at };
     });
-    // Merge each driver's own photo + manufacturer in. The manufacturer is
-    // the fallback source for solo drivers (no team to source it from) and
-    // for the Manufacturers championship below.
+    // Merge each driver's own photo in.
+    //
+    // Their manufacturer is deliberately NOT taken from here. This row is
+    // the driver as they are today, and a finished season has to show the
+    // marque they raced, which the standings view resolves from the team's
+    // registration or from the entry itself. Reading it here is what let a
+    // driver changing team in the off-season rewrite season one.
     (driverMfrs.data || []).forEach(r => {
         const e = _ratingByDriver[r.id] || (_ratingByDriver[r.id] = {});
         e.photo = r.photo_url || null;
-        const m = r.manufacturers;
-        if (m) {
-            e.manufacturerId = m.id;
-            e.manufacturerName = m.name;
-            e.brandColor = m.brand_color;
-            e.manufacturerLogoUrl = m.logo_url;
-        }
     });
 
     // Points-deduction penalties → per-driver and per-team, with reasons.
@@ -2110,14 +2109,19 @@ async function load() {
     // manufacturer (the team lock, or the driver's own for solo entries).
     const _mMap = {};
     _drivers.forEach(dr => {
-        const info = _ratingByDriver[dr.driver_id] || {};
-        const id   = dr.manufacturer_id || info.manufacturerId;
+        // Strictly the marque this driver raced that season, which the
+        // standings view resolves from the team's registration or, for a
+        // solo entry, from the entry itself. It used to fall back to the
+        // driver's CURRENT marque, which meant a driver changing team in
+        // the off-season carried their old season's points to their new
+        // manufacturer and rewrote a finished championship.
+        const id = dr.manufacturer_id;
         if (!id) return;
         const m = _mMap[id] || (_mMap[id] = {
             id,
-            name:  dr.manufacturer_name     || info.manufacturerName || 'Unknown',
-            logo:  dr.manufacturer_logo_url || info.manufacturerLogoUrl,
-            color: dr.brand_color           || info.brandColor,
+            name:  dr.manufacturer_name     || 'Unknown',
+            logo:  dr.manufacturer_logo_url,
+            color: dr.brand_color,
             points: 0, wins: 0, podiums: 0, poles: 0, fl: 0, drivers: 0,
         });
         m.points  += Number(dr.points)       || 0;
@@ -2257,9 +2261,7 @@ async function buildBattle(perEvent, deds, seasonEvents, myUser) {
     // manufacturer, so a marque's line matches the manufacturers standings. -----
     const driverMfr = {};
     _drivers.forEach(d => {
-        const info = _ratingByDriver[d.driver_id] || {};
-        const mid = d.manufacturer_id || info.manufacturerId;
-        if (mid) driverMfr[d.driver_id] = mid;
+        if (d.manufacturer_id) driverMfr[d.driver_id] = d.manufacturer_id;
     });
     const mGross = {}, mDed = {};
     inSeason.forEach(r => {
