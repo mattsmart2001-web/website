@@ -315,6 +315,13 @@
                         </select>
                         <div class="hint" id="mfr-cars-hint">Pick a manufacturer to see the Gr.3 cars it runs.</div>
                     </div>
+                    <div class="form-group" id="car-group" style="display:none">
+                        <label for="field-car">Preferred Car</label>
+                        <select id="field-car" name="preferred_car_id">
+                            <option value="">No preference</option>
+                        </select>
+                        <div class="hint">Optional. You can change it with an admin right up to the season start.</div>
+                    </div>
                     <!-- Team-only: team name + teammate info -->
                     <div class="form-group team-only" style="grid-column:1/-1;background:rgba(255,209,102,0.06);border:1px solid rgba(255,209,102,0.2);border-radius:8px;padding:0.85rem 1rem">
                         <p style="margin:0;font-size:0.83rem;color:#94a3b8;line-height:1.6"><strong style="color:#ffd166;display:block;margin-bottom:0.3rem">One application per team.</strong>Only one team member needs to submit a Team application: you. Your teammate should apply separately using the <strong style="color:var(--text)">Driver Application</strong> tab and our admin team will link them to your team after acceptance.</p>
@@ -466,14 +473,14 @@ document.getElementById('field-nationality').innerHTML = window.gtecCountryOptio
 (async () => {
     const [{ data: mfrs }, { data: cars }] = await Promise.all([
         sb.from('manufacturers').select('id, name, car_name').order('name'),
-        sb.from('manufacturer_cars').select('manufacturer_id, name, is_active').order('name'),
+        sb.from('manufacturer_cars').select('id, manufacturer_id, name, is_active').order('name'),
     ]);
 
     const carsByMfr = new Map();
     (cars || []).forEach(c => {
         if (!c.is_active) return;
         if (!carsByMfr.has(c.manufacturer_id)) carsByMfr.set(c.manufacturer_id, []);
-        carsByMfr.get(c.manufacturer_id).push(c.name);
+        carsByMfr.get(c.manufacturer_id).push({ id: c.id, name: c.name });
     });
 
     const fallback = new Map();
@@ -486,17 +493,29 @@ document.getElementById('field-nationality').innerHTML = window.gtecCountryOptio
         sel.appendChild(opt);
     });
 
-    const hint = document.getElementById('mfr-cars-hint');
+    // The car list is the picker itself once a marque is chosen, so the
+    // hint only speaks up when there is no picker to show: nothing chosen
+    // yet, or a manufacturer whose cars have not been listed.
+    const hint     = document.getElementById('mfr-cars-hint');
+    const carGroup = document.getElementById('car-group');
+    const carSel   = document.getElementById('field-car');
+
     sel.addEventListener('change', () => {
-        if (!hint) return;
-        const id = sel.value;
+        const id   = sel.value;
+        const list = id ? (carsByMfr.get(id) || []) : [];
+
+        carSel.innerHTML = '<option value="">No preference</option>';
+        list.forEach(c => {
+            const opt = document.createElement('option');
+            opt.value = c.id;
+            opt.textContent = c.name;
+            carSel.appendChild(opt);
+        });
+        carGroup.style.display = list.length ? '' : 'none';
+
+        if (list.length) { hint.textContent = ''; hint.style.display = 'none'; return; }
+        hint.style.display = '';
         if (!id) { hint.textContent = 'Pick a manufacturer to see the Gr.3 cars it runs.'; return; }
-        const list = carsByMfr.get(id) || [];
-        if (list.length) {
-            hint.textContent = (list.length === 1 ? 'Gr.3 car: ' : 'Gr.3 cars you can choose from: ')
-                + list.join(', ');
-            return;
-        }
         const one = fallback.get(id);
         hint.textContent = one
             ? 'Gr.3 car: ' + one
@@ -562,6 +581,7 @@ async function submitForm(e) {
         gt7_dr_rating:             f.get('gt7_dr_rating') || null,
         gt7_sr_rating:             f.get('gt7_sr_rating') || null,
         preferred_manufacturer_id: f.get('preferred_manufacturer_id') || null,
+        preferred_car_id:          f.get('preferred_car_id') || null,
         team_name:                 f.get('team_name') || null,
         experience:                f.get('experience') || null,
         message:                   f.get('message') || null,

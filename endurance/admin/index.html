@@ -1010,6 +1010,7 @@ let _seasons       = [];
 let _teams         = [];
 let _pointsSystems = [];
 let _drivers       = [];
+let _mfrCars       = [];   // every manufacturer's Gr.3 cars
 let _hcTimer       = null;
 let _splitsExport  = null;   // flat snapshot of the current split allocation, for CSV export
 let _penaltiesExport = null; // snapshot of the current event's penalties, for CSV export
@@ -1293,18 +1294,22 @@ async function navigate(section, pushHash = true) {
 // 4. Dropdown caches
 // ============================================================
 async function loadCache() {
-    const [mfr, ps, tm, dr, seas] = await Promise.all([
+    const [mfr, ps, tm, dr, seas, cars] = await Promise.all([
         sb.from('manufacturers').select('id,name,slug,car_name').order('name'),
         sb.from('points_systems').select('id,name').order('name'),
         sb.from('teams').select('id,name,slug,manufacturer_id,max_drivers').order('name'),
         sb.from('drivers').select('id,display_name,slug,career_number,current_team_id').order('display_name'),
         sb.from('seasons').select('id,name,year').order('year', { ascending: false }),
+        // A manufacturer's Gr.3 range, so the driver form can offer the
+        // cars that marque actually makes.
+        sb.from('manufacturer_cars').select('id,manufacturer_id,name,is_active').order('name'),
     ]);
     _manufacturers = mfr.data  || [];
     _pointsSystems = ps.data   || [];
     _teams         = tm.data   || [];
     _drivers       = dr.data   || [];
     _seasons       = seas.data || [];
+    _mfrCars       = cars.data || [];
 }
 
 
@@ -2584,6 +2589,39 @@ async function renderDrivers() {
         </div>`;
 }
 
+// A manufacturer is a range, not a car, so a free agent chooses which of
+// its Gr.3 cars they run. A retired car still appears while the driver is
+// on it, so the form says what they are actually in rather than quietly
+// dropping back to the default.
+function driverCarOptions(mfrId, selectedId) {
+    const cars = (_mfrCars || [])
+        .filter(c => c.manufacturer_id === mfrId && (c.is_active || c.id === selectedId));
+    return '<option value="">Manufacturer default</option>' +
+        cars.map(c => `<option value="${c.id}" ${c.id === selectedId ? 'selected' : ''}>${esc(c.name)}${c.is_active ? '' : ' (retired)'}</option>`).join('');
+}
+
+function driverCarHint(hasTeam, mfrId) {
+    if (hasTeam) return 'The team picks the car its drivers run.';
+    if (!mfrId)  return 'Pick a manufacturer first.';
+    const listed = (_mfrCars || []).some(c => c.manufacturer_id === mfrId && c.is_active);
+    return listed
+        ? 'Any Gr.3 car this manufacturer makes. Changeable up to the season start.'
+        : 'No cars listed for this manufacturer yet — add them under Manufacturers.';
+}
+
+// Keeps the car list honest when the team or the manufacturer changes.
+function syncDriverCar() {
+    const mfrSel  = document.getElementById('current_manufacturer_id');
+    const carSel  = document.getElementById('car_id');
+    const teamSel = document.getElementById('current_team_id');
+    const hint    = document.getElementById('car-hint');
+    if (!mfrSel || !carSel) return;
+    const hasTeam = !!(teamSel && teamSel.value);
+    carSel.innerHTML = driverCarOptions(mfrSel.value, carSel.value);
+    carSel.disabled  = hasTeam;
+    if (hint) hint.textContent = driverCarHint(hasTeam, mfrSel.value);
+}
+
 function driverForm(d = {}) {
     const mfrName  = id => _manufacturers.find(m => m.id === id)?.name;
     // Count current drivers per team so we can flag full teams.
@@ -2668,12 +2706,22 @@ function driverForm(d = {}) {
             </div>
             <div class="form-group">
                 <label>Current Manufacturer</label>
-                <select id="current_manufacturer_id" name="current_manufacturer_id" ${hasTeam ? 'disabled' : ''}>
+                <select id="current_manufacturer_id" name="current_manufacturer_id" onchange="syncDriverCar()" ${hasTeam ? 'disabled' : ''}>
                     <option value="">— Select —</option>
                     ${mfrOpts.map(o => `<option value="${esc(o.value)}" ${o.value === d.current_manufacturer_id ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
                 </select>
                 <div class="form-hint" id="mfr-hint">${hasTeam ? 'Locked to team manufacturer.' : 'Free agents only — set when no team is selected.'}</div>
             </div>
+        </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label>Car</label>
+                <select id="car_id" name="car_id" ${hasTeam ? 'disabled' : ''}>
+                    ${driverCarOptions(d.current_manufacturer_id, d.car_id)}
+                </select>
+                <div class="form-hint" id="car-hint">${driverCarHint(hasTeam, d.current_manufacturer_id)}</div>
+            </div>
+            <div class="form-group"></div>
         </div>
         <div class="form-group">
             <label>Bio</label>
@@ -2732,6 +2780,7 @@ function syncDriverMfrToTeam() {
         mfrSel.disabled = false;
         if (hint) hint.textContent = 'Free agents only — set when no team is selected.';
     }
+    syncDriverCar();
 }
 
 function openDriverModal(d = {}) {
@@ -3003,6 +3052,9 @@ async function saveDriver(id) {
         discord_username: d.discord_username || null,
         nationality: d.nationality, career_number: num.value,
         current_team_id: d.current_team_id || null, current_manufacturer_id: d.current_manufacturer_id || null,
+        // A driver in a team runs the team's car, so their own choice is
+        // cleared rather than left behind to be ignored.
+        car_id: d.current_team_id ? null : (d.car_id || null),
         joined_at: d.joined_at || null, bio: d.bio,
         gt7_dr_rating: d.gt7_dr_rating || null, gt7_sr_rating: d.gt7_sr_rating || null,
         manual_badges: manualBadges,
@@ -8685,7 +8737,7 @@ async function renderApplications() {
 
 async function viewApplication(id) {
     const { data: a } = await sb.from('applications')
-        .select('*, manufacturers(name), linked_driver:drivers!linked_driver_id(id,display_name,slug), linked_team:teams!linked_team_id(id,name,slug)')
+        .select('*, manufacturers(name), manufacturer_cars(name), linked_driver:drivers!linked_driver_id(id,display_name,slug), linked_team:teams!linked_team_id(id,name,slug)')
         .eq('id', id).single();
     if (!a) { toast('Not found.', 'error'); return; }
 
@@ -8747,6 +8799,7 @@ async function viewApplication(id) {
             <div><span style="color:var(--muted)">Timezone</span><br><strong>${esc(a.timezone)||'—'}</strong></div>
             <div><span style="color:var(--muted)">Email</span><br><strong>${a.email ? `<a href="mailto:${esc(a.email)}" style="color:inherit">${esc(a.email)}</a>` : '—'}</strong></div>
             <div><span style="color:var(--muted)">Pref. Manufacturer</span><br><strong>${esc(a.manufacturers?.name)||'—'}</strong></div>
+            <div><span style="color:var(--muted)">Pref. Car</span><br><strong>${esc(a.manufacturer_cars?.name)||'No preference'}</strong></div>
             <div><span style="color:var(--muted)">Discord</span><br><strong>${esc(a.discord_username)||'—'}</strong></div>
             <div><span style="color:var(--muted)">Pref. Career #</span><br><strong>${a.preferred_career_number != null ? '#' + a.preferred_career_number : '—'}</strong></div>
             <div><span style="color:var(--muted)">DR / SR</span><br><strong>${esc(a.gt7_dr_rating)||'—'} / ${esc(a.gt7_sr_rating)||'—'}</strong></div>
@@ -8824,6 +8877,9 @@ async function createRecordFromApplication(appId) {
             discord_username: a.discord_username || '',
             nationality: a.nationality || '',
             current_manufacturer_id: a.preferred_manufacturer_id || '',
+            // The car they asked for, prefilled the same way their number
+            // is: yours to confirm or change before saving.
+            car_id: a.preferred_car_id || '',
             joined_at: new Date().toISOString().slice(0, 10),
             gt7_dr_rating: a.gt7_dr_rating || '',
             gt7_sr_rating: a.gt7_sr_rating || '',
@@ -8889,6 +8945,9 @@ async function saveDriverFromApplication(appId) {
         discord_username: d.discord_username || null,
         nationality: d.nationality, career_number: num.value,
         current_team_id: d.current_team_id || null, current_manufacturer_id: d.current_manufacturer_id || null,
+        // A driver in a team runs the team's car, so their own choice is
+        // cleared rather than left behind to be ignored.
+        car_id: d.current_team_id ? null : (d.car_id || null),
         joined_at: d.joined_at || null, bio: d.bio,
         gt7_dr_rating: d.gt7_dr_rating || null, gt7_sr_rating: d.gt7_sr_rating || null,
         willing_host: srcApp?.willing_host ?? false,
