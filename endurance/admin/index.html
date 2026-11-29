@@ -1756,17 +1756,16 @@ async function renderMfrCars(mfrId, mfrName) {
     const body = document.getElementById('mfr-cars-body');
     if (!body) return;
     const { data, error } = await sb.from('manufacturer_cars')
-        .select('*').eq('manufacturer_id', mfrId).order('sort_order').order('name');
+        .select('*').eq('manufacturer_id', mfrId).order('name');
     if (error) { body.innerHTML = `<div class="empty-state">${esc(error.message)}</div>`; return; }
 
     const rows = !data.length
         ? `<div class="empty-state">No cars listed yet. Add the Gr.3 cars ${esc(mfrName)} makes in GT7.</div>`
         : `<table style="width:100%"><thead><tr>
-               <th>Car</th><th style="width:70px">Order</th><th style="width:90px">In picker</th><th></th>
+               <th>Car</th><th style="width:110px">In picker</th><th></th>
            </tr></thead><tbody>${data.map(c => `
                <tr${c.is_active ? '' : ' style="opacity:0.5"'}>
                    <td><strong>${esc(c.name)}</strong></td>
-                   <td class="td-muted">${c.sort_order}</td>
                    <td>${c.is_active
                         ? '<span class="badge badge-green">Yes</span>'
                         : '<span class="badge badge-muted">Retired</span>'}</td>
@@ -1778,20 +1777,16 @@ async function renderMfrCars(mfrId, mfrName) {
 
     body.innerHTML = `
         ${rows}
-        <div class="form-row" style="margin-top:1rem;align-items:flex-end">
-            <div class="form-group" style="flex:2">
-                <label>Add a car</label>
-                <input type="text" id="mfr-car-name" placeholder="e.g. 911 RSR (991)"
+        <div class="form-group" style="margin-top:1.25rem">
+            <label>Add a car</label>
+            <div style="display:flex;gap:0.6rem;align-items:center">
+                <input type="text" id="mfr-car-name" style="flex:1;min-width:0"
+                       placeholder="e.g. 911 RSR (991)"
                        onkeydown="if(event.key==='Enter'){event.preventDefault();addMfrCar('${mfrId}','${esc(mfrName)}')}">
-                <div class="form-hint">Exactly as GT7 names it</div>
+                <button class="btn btn-primary" style="flex:0 0 auto"
+                        onclick="addMfrCar('${mfrId}','${esc(mfrName)}')">Add</button>
             </div>
-            <div class="form-group" style="flex:0 0 90px">
-                <label>Order</label>
-                <input type="number" id="mfr-car-order" value="100" step="10">
-            </div>
-            <div class="form-group" style="flex:0 0 auto">
-                <button class="btn btn-primary" onclick="addMfrCar('${mfrId}','${esc(mfrName)}')">Add</button>
-            </div>
+            <div class="form-hint">Exactly as GT7 names it. The picker lists them alphabetically.</div>
         </div>`;
 }
 
@@ -1799,9 +1794,8 @@ async function addMfrCar(mfrId, mfrName) {
     const el = document.getElementById('mfr-car-name');
     const name = (el?.value || '').trim();
     if (!name) { toast('Enter the car name.', 'error'); return; }
-    const order = parseInt(document.getElementById('mfr-car-order')?.value, 10) || 100;
     const { error } = await sb.from('manufacturer_cars')
-        .insert({ manufacturer_id: mfrId, name, sort_order: order });
+        .insert({ manufacturer_id: mfrId, name });
     // The unique index is on (manufacturer, name), so a repeat is a
     // duplicate rather than anything to worry about.
     if (error) {
@@ -2095,7 +2089,7 @@ async function viewSeasonTeams(seasonId, seasonName) {
         // most, so one fetch beats one per team.
         sb.from('manufacturer_cars')
             .select('id,manufacturer_id,name,is_active')
-            .order('sort_order').order('name'),
+            .order('name'),
     ]);
 
     if (tsRes.error) { panel.innerHTML = `<div class="loading-state">${esc(tsRes.error.message)}</div>`; return; }
