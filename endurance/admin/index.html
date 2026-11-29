@@ -989,6 +989,8 @@
 <script src="../assets/gtec-config.js"></script>
 <script src="../assets/gtec-badges.js?v=22"></script>
 <script src="../assets/elo-tiers.js?v=3"></script>
+<script src="../assets/gtec-theme.js"></script>
+<script src="../assets/gtec-champions-card.js"></script>
 <script>
 'use strict';
 
@@ -1971,6 +1973,7 @@ async function renderSeasons() {
                     <button class="btn-icon" onclick="viewSeasonTeams('${s.id}','${esc(s.name)}')">Teams</button>
                     <button class="btn-icon" onclick="openPreSeasonModal('${s.id}','${esc(s.name)}')">Pre-Season</button>
                     <button class="btn-icon" onclick="exportSeasonPodiumCsv('${s.id}','${esc(s.name)}')" title="Top three drivers and top three teams with their drivers, for the awards">Podium CSV</button>
+                    <button class="btn-icon" onclick="makeChampionsCard(this,'${s.id}','${esc(s.name)}')" title="A shareable PNG of this season's drivers' and teams' champions">Champions PNG</button>
                     <button class="btn-icon" onclick="generateSeasonCards('${s.id}','${esc(s.name)}',${s.year})" title="Lock a Trading Card snapshot for every driver who raced this season">Cards</button>
                     <button class="btn-icon danger" onclick="clearSeasonCards('${s.id}','${esc(s.name)}')" title="Unlock - deletes this season's locked cards, so My Collection and Season Wrapped fall back to live &quot;so far&quot; data">Unlock Cards</button>
                     <button class="btn-icon" onclick="editSeason('${s.id}')">Edit</button>
@@ -2365,6 +2368,54 @@ async function exportSeasonPodiumCsv(seasonId, seasonName) {
         ['Category', 'Position', 'Team', 'Driver', 'Number', 'Manufacturer',
          'Points', 'Wins', 'Podiums', 'Poles', 'Fastest Laps', 'Races'],
         rows.map(r => r.map(v => v == null ? '' : String(v))));
+}
+
+// The season's two champions as a shareable graphic, drawn by the same
+// card code the driver share cards use so it looks like the rest of the
+// site. Same source and same ordering as the podium CSV, so the picture
+// and the spreadsheet can never disagree.
+async function makeChampionsCard(btn, seasonId, seasonName) {
+    const [{ data: drivers, error: dErr }, { data: teams, error: tErr }] = await Promise.all([
+        sb.from('driver_standings').select('*').eq('season_id', seasonId),
+        sb.from('team_standings').select('*').eq('season_id', seasonId),
+    ]);
+    if (dErr || tErr) { toast((dErr || tErr).message, 'error'); return; }
+
+    const order = (a, b) => (b.points - a.points) || (b.wins - a.wins) || (b.podiums - a.podiums);
+    const champD = [...(drivers || [])].sort(order)[0];
+    const champT = [...(teams   || [])].sort(order)[0];
+    if (!champD || !champT) { toast('No standings for this season yet.', 'error'); return; }
+
+    // Only the photo has to be fetched separately; the standings views
+    // carry everything else the card needs.
+    const { data: photo } = await sb.from('drivers')
+        .select('photo_url').eq('id', champD.driver_id).maybeSingle();
+
+    try {
+        await window.gtecChampionsCard({
+            season: { name: seasonName },
+            driver: {
+                display_name: champD.driver_name,
+                career_number: champD.career_number,
+                photo_url: photo?.photo_url || null,
+                team_name: champD.team_name,
+                manufacturer_name: champD.manufacturer_name,
+                manufacturer_color: champD.brand_color,
+                points: champD.points, wins: champD.wins, podiums: champD.podiums,
+            },
+            team: {
+                name: champT.team_name,
+                manufacturer_name: champT.manufacturer_name,
+                manufacturer_color: champT.brand_color,
+                points: champT.points, wins: champT.wins, podiums: champT.podiums,
+                drivers: (drivers || []).filter(d => d.team_id === champT.team_id).sort(order)
+                    .map(d => ({ display_name: d.driver_name, points: d.points })),
+            },
+            buttonEl: btn,
+        });
+    } catch (e) {
+        toast('Could not draw the card: ' + (e?.message || e), 'error');
+    }
 }
 
 async function syncAllTeamsToSeason(seasonId) {
