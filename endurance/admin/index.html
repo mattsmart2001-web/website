@@ -1497,8 +1497,21 @@ async function renderDashboard() {
 // 7. Manufacturers
 // ============================================================
 async function renderManufacturers() {
-    const { data, error } = await sb.from('manufacturers').select('*').order('name');
+    const [{ data, error }, carsRes] = await Promise.all([
+        sb.from('manufacturers').select('*').order('name'),
+        // The Car column used to show the one nominated car, which stopped
+        // being the whole truth the moment a manufacturer could have
+        // several. Listing them also shows at a glance which
+        // manufacturers still need their cars adding.
+        sb.from('manufacturer_cars').select('manufacturer_id,name,is_active').order('name'),
+    ]);
     if (error) { toast(error.message, 'error'); return; }
+    const carsByMfr = new Map();
+    (carsRes.data || []).forEach(c => {
+        if (!c.is_active) return;
+        if (!carsByMfr.has(c.manufacturer_id)) carsByMfr.set(c.manufacturer_id, []);
+        carsByMfr.get(c.manufacturer_id).push(c.name);
+    });
 
     const rows = data.length === 0 ? `<tr><td colspan="6"><div class="empty-state">No manufacturers yet — add one to get started.</div></td></tr>` :
         data.map(m => `
@@ -1507,7 +1520,21 @@ async function renderManufacturers() {
                     ? `<img src="${esc(m.logo_url)}" alt="${esc(m.name)}" style="width:32px;height:32px;object-fit:contain;background:rgba(255,255,255,0.04);border-radius:4px;padding:2px">`
                     : `<div style="width:32px;height:32px;border-radius:4px;background:${esc(m.brand_color || 'rgba(255,255,255,0.05)')};border:1px solid var(--border)"></div>`}</td>
                 <td><strong>${esc(m.name)}</strong></td>
-                <td class="td-muted">${esc(m.car_name) || '—'}</td>
+                <td data-csv="${esc((carsByMfr.get(m.id) || []).join(' | ') || m.car_name || '')}">${(() => {
+                    const list = carsByMfr.get(m.id) || [];
+                    if (!list.length) {
+                        // Nothing listed yet, so the nominated car is still
+                        // all there is, and it is worth saying so.
+                        return m.car_name
+                            ? `<span class="td-muted">${esc(m.car_name)}</span>
+                               <div class="td-muted" style="font-size:.7rem;opacity:.7">not listed yet</div>`
+                            : '<span class="td-muted">—</span>';
+                    }
+                    const shown = list.slice(0, 2).map(esc).join(', ');
+                    const more = list.length > 2 ? ` +${list.length - 2} more` : '';
+                    return `<span class="td-muted" title="${esc(list.join(', '))}">${shown}${more}</span>
+                        <div class="td-muted" style="font-size:.7rem;opacity:.7">${list.length} car${list.length === 1 ? '' : 's'}</div>`;
+                })()}</td>
                 <td class="td-muted">${esc(m.slug)}</td>
                 <td class="td-muted">${esc(m.country) || '—'}</td>
                 <td>${m.brand_color ? `<div class="color-swatch"><div class="swatch" style="background:${esc(m.brand_color)}"></div>${esc(m.brand_color)}</div>` : '<span class="td-muted">—</span>'}</td>
@@ -1525,7 +1552,7 @@ async function renderManufacturers() {
                 ${exportBtn("exportTableCsv('mfr-table','manufacturers')")}
             </div>
             <table id="mfr-table"><thead><tr>
-                <th style="width:60px">Logo</th><th>Name</th><th>Car</th><th>Slug</th><th>Country</th><th>Brand Colour</th><th></th>
+                <th style="width:60px">Logo</th><th>Name</th><th>Cars</th><th>Slug</th><th>Country</th><th>Brand Colour</th><th></th>
             </tr></thead><tbody>${rows}</tbody></table>
         </div>`;
 }
@@ -1544,8 +1571,9 @@ function mfrForm(m = {}) {
             </div>
         </div>
         <div class="form-group">
-            <label>Car</label>
+            <label>Default car</label>
             <input type="text" name="car_name" value="${esc(m.car_name)}" placeholder="e.g. 911 GT3 R (992) '22">
+            <div class="form-hint">Used when a team has not picked one. Manage the full Gr.3 list with the Cars button.</div>
         </div>
         <div class="form-row">
             <div class="form-group">
@@ -10770,7 +10798,14 @@ function exportTableCsv(tableId, base) {
     const headers = cols.map(c => c.label);
     const rows = Array.from(table.querySelectorAll('tbody tr'))
         .filter(tr => tr.style.display !== 'none' && tr.children.length === headEls.length)
-        .map(tr => cols.map(c => tr.children[c.i] ? tr.children[c.i].textContent : ''));
+        // data-csv lets a cell say what it means in a spreadsheet. Cells
+        // that carry a second line for the eye, a count or a status note,
+        // would otherwise export as both lines run together.
+        .map(tr => cols.map(c => {
+            const cell = tr.children[c.i];
+            if (!cell) return '';
+            return cell.dataset.csv !== undefined ? cell.dataset.csv : cell.textContent;
+        }));
     downloadCsv(base, headers, rows);
 }
 
