@@ -314,6 +314,25 @@
 
         /* Index listing */
         .results-list { display: flex; flex-direction: column; gap: 0.75rem; }
+        /* Season heading inside the list. A rule rather than a card, so
+           it reads as a divider between groups and never as another
+           round you could click. */
+        .results-season {
+            display: flex; align-items: baseline; gap: 0.75rem;
+            margin: 1.5rem 0 0.25rem; padding-bottom: 0.55rem;
+            border-bottom: 1px solid var(--border);
+        }
+        .results-season:first-child { margin-top: 0; }
+        .results-season-name {
+            font-family: 'Anton', sans-serif; font-size: 1.15rem;
+            letter-spacing: 0.04em; text-transform: uppercase;
+            margin: 0; color: var(--text);
+        }
+        .results-season-count {
+            font-family: 'Orbitron', sans-serif; font-size: 0.55rem;
+            letter-spacing: 0.22em; text-transform: uppercase; color: var(--muted);
+            margin-left: auto; white-space: nowrap;
+        }
         .results-item { background: var(--bg-1); border: 1px solid var(--border); border-radius: 10px; padding: 1rem 1.25rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; text-decoration: none; color: var(--text); transition: border-color 0.15s, transform 0.1s; }
         .results-item:hover { border-color: rgba(var(--gold-rgb),0.25); transform: translateX(2px); }
         .results-item-round { font-family: 'Anton', sans-serif; font-size: 1.6rem; color: var(--gold); line-height: 1; min-width: 2ch; text-align: center; }
@@ -478,15 +497,46 @@ async function loadIndex() {
         return ` · <span class="results-item-grid">${g.entered} entered, ${g.started} started (${pct}% DNS)</span>`;
     };
 
-    const items = visible.map(e => `
+    const row = e => `
         <a class="results-item" href="/endurance/results/?slug=${encodeURIComponent(e.slug)}">
             <div class="results-item-round">${e.round}</div>
             <div class="results-item-info">
                 <div class="results-item-name">${esc(e.name)} <span class="badge badge-${esc(e.status)}" style="margin-left:0.5rem;font-size:0.65rem">${esc(statusLabel[e.status] || e.status)}</span></div>
-                <div class="results-item-meta">${flag(e.circuit_country)} ${esc(e.circuit_name)} · ${fmtDate(e.starts_at)} · ${esc(e.seasons?.name)}${gridLine(e)}</div>
+                <div class="results-item-meta">${flag(e.circuit_country)} ${esc(e.circuit_name)} · ${fmtDate(e.starts_at)}${gridLine(e)}</div>
             </div>
             <div class="results-item-arrow">→</div>
-        </a>`).join('');
+        </a>`;
+
+    /* Grouped under a heading per season.
+
+       One flat list was fine while there was one season. With two it
+       reads 1, 8, 7, 6 … 1, because round numbers restart, and the only
+       thing separating a Season 2 opener from a Season 1 opener was the
+       season name in grey at the end of the meta line. Headings make
+       that structural instead, and the season name comes out of the row
+       since the heading above it now says so.
+
+       Grouped rather than filtered behind a picker: people scan results
+       across seasons, and a picker hides the older ones behind a click.
+       The query is already ordered newest first and seasons do not
+       interleave in time, so walking the list in order produces the
+       groups without sorting anything again. */
+    const groups = [];
+    for (const e of visible) {
+        const name = e.seasons?.name || 'Other rounds';
+        const last = groups[groups.length - 1];
+        if (last && last.name === name) last.rows.push(e);
+        else groups.push({ name, rows: [e] });
+    }
+    // One season is not a grouping, so it gets no heading.
+    const items = groups.length < 2
+        ? visible.map(row).join('')
+        : groups.map(g => `
+            <div class="results-season">
+                <h2 class="results-season-name">${esc(g.name)}</h2>
+                <span class="results-season-count">${g.rows.length} round${g.rows.length === 1 ? '' : 's'}</span>
+            </div>
+            ${g.rows.map(row).join('')}`).join('');
 
     app.innerHTML = `
     <div class="page-wrap">
