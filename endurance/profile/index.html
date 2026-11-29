@@ -1017,6 +1017,11 @@
                     <select id="team-home-country"></select>
                 </div>
                 <div class="form-group">
+                    <label class="field-label">Manufacturer</label>
+                    <select id="team-manufacturer"></select>
+                    <div class="field-hint" id="team-mfr-hint" style="font-size:0.72rem;color:var(--muted);margin-top:0.3rem"></div>
+                </div>
+                <div class="form-group">
                     <label class="field-label">Founded On</label>
                     <input type="date" id="team-founded-on">
                 </div>
@@ -3169,6 +3174,7 @@ async function loadTeamCard(driver) {
         document.getElementById('team-home-country').innerHTML = window.gtecCountryOptions(team.home_country);
         document.getElementById('team-founded-on').value = team.founded_on ? team.founded_on.slice(0, 10) : '';
         setBannerUI(team.banner_url);
+        await loadTeamManufacturerPicker(team);
     }
 
     const { data: windowOpen } = await sb.rpc('is_team_window_open');
@@ -3201,6 +3207,33 @@ async function leaveTeam() {
     }
 }
 
+// The marque a team runs. Theirs to choose between seasons, locked
+// once one is active, because changing it mid-season would rewrite what
+// every driver on the team is shown as racing: the trigger from 11
+// syncs a driver's manufacturer to their team's. Enforced in the
+// database by 218; this only avoids offering what would be refused.
+async function loadTeamManufacturerPicker(team) {
+    const sel  = document.getElementById('team-manufacturer');
+    const hint = document.getElementById('team-mfr-hint');
+    if (!sel) return;
+
+    const [{ data: mfrs }, { data: windowOpen }] = await Promise.all([
+        sb.from('manufacturers').select('id,name').order('name'),
+        sb.rpc('is_team_window_open'),
+    ]);
+    const open = windowOpen !== false;
+
+    sel.innerHTML = '<option value="">Not chosen yet</option>'
+        + (mfrs || []).map(m => `<option value="${m.id}"${m.id === team.manufacturer_id ? ' selected' : ''}>${esc(m.name)}</option>`).join('');
+    sel.disabled = !open;
+
+    if (hint) {
+        hint.textContent = open
+            ? 'Every driver on the team races this marque. Locked in once the new season starts.'
+            : 'Manufacturer changes are open between seasons. Ask an admin if you need to change it now.';
+    }
+}
+
 async function saveTeamSettings() {
     if (!_editableTeam) { toast('Only the team leader can edit team settings.', 'error'); return; }
     const btn = document.getElementById('btn-save-team');
@@ -3208,11 +3241,14 @@ async function saveTeamSettings() {
     const home   = document.getElementById('team-home-country').value || null;
     const founded = document.getElementById('team-founded-on').value || null;
     btn.disabled = true; btn.textContent = 'Saving…';
-    const { error } = await sb.from('teams').update({
-        bio: bio || null,
-        home_country: home,
-        founded_on: founded,
-    }).eq('id', _editableTeam.id);
+    // Only sent when the field is live. Out of window it is disabled and
+    // left out entirely, so a save of the bio cannot carry a stale marque
+    // into a refusal from the trigger.
+    const mfrSel = document.getElementById('team-manufacturer');
+    const payload = { bio: bio || null, home_country: home, founded_on: founded };
+    if (mfrSel && !mfrSel.disabled) payload.manufacturer_id = mfrSel.value || null;
+
+    const { error } = await sb.from('teams').update(payload).eq('id', _editableTeam.id);
     btn.disabled = false; btn.textContent = 'Save Team';
     if (error) { toast(error.message, 'error'); return; }
     toast('Team updated.', 'success');
