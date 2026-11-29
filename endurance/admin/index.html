@@ -1970,6 +1970,7 @@ async function renderSeasons() {
                 <td><div class="row-actions">
                     <button class="btn-icon" onclick="viewSeasonTeams('${s.id}','${esc(s.name)}')">Teams</button>
                     <button class="btn-icon" onclick="openPreSeasonModal('${s.id}','${esc(s.name)}')">Pre-Season</button>
+                    <button class="btn-icon" onclick="exportSeasonPodiumCsv('${s.id}','${esc(s.name)}')" title="Top three drivers and top three teams with their drivers, for the awards">Podium CSV</button>
                     <button class="btn-icon" onclick="generateSeasonCards('${s.id}','${esc(s.name)}',${s.year})" title="Lock a Trading Card snapshot for every driver who raced this season">Cards</button>
                     <button class="btn-icon danger" onclick="clearSeasonCards('${s.id}','${esc(s.name)}')" title="Unlock - deletes this season's locked cards, so My Collection and Season Wrapped fall back to live &quot;so far&quot; data">Unlock Cards</button>
                     <button class="btn-icon" onclick="editSeason('${s.id}')">Edit</button>
@@ -2312,6 +2313,58 @@ async function teamCarPreferences(teamIds) {
 function preferredCarFor(prefs, teamId, manufacturerId) {
     const p = prefs.get(teamId);
     return (p && p.mfrId && p.mfrId === manufacturerId) ? p.carId : null;
+}
+
+// The season's podium, drivers and teams, for the write-up and the
+// awards. Both standings views are read rather than the roster on the
+// driver record, because a driver's team in driver_standings comes from
+// the entry they actually raced under: once the window opens and people
+// start moving, the current roster stops being last season's roster,
+// and this would quietly credit the wrong team.
+//
+// Sorted points, then wins, then podiums, which is what the public
+// standings do, so the file agrees with the site.
+//
+// Every row's figures belong to whatever that row names. A team's own
+// row has a position and no driver; the rows under it name its drivers
+// and carry their own figures. Nothing has to be read twice to work out
+// whose 143 points those are.
+async function exportSeasonPodiumCsv(seasonId, seasonName) {
+    const [{ data: drivers, error: dErr }, { data: teams, error: tErr }] = await Promise.all([
+        sb.from('driver_standings').select('*').eq('season_id', seasonId),
+        sb.from('team_standings').select('*').eq('season_id', seasonId),
+    ]);
+    if (dErr || tErr) { toast((dErr || tErr).message, 'error'); return; }
+    if (!(drivers || []).length) { toast('No standings for this season yet.', 'error'); return; }
+
+    const order = (a, b) => (b.points - a.points) || (b.wins - a.wins) || (b.podiums - a.podiums);
+    const stats = r => [r.points, r.wins, r.podiums, r.poles, r.fastest_laps, r.races];
+
+    const rows = [];
+    [...(drivers || [])].sort(order).slice(0, 3).forEach((d, i) => {
+        rows.push(['Driver', i + 1, d.team_name || 'Free agent', d.driver_name,
+            d.career_number != null ? '#' + d.career_number : '',
+            d.manufacturer_name || '', ...stats(d)]);
+    });
+
+    [...(teams || [])].sort(order).slice(0, 3).forEach((t, i) => {
+        rows.push(['Team', i + 1, t.team_name, '', '', t.manufacturer_name || '', ...stats(t)]);
+        // Everyone who scored for that team that season, best first.
+        (drivers || []).filter(d => d.team_id === t.team_id).sort(order).forEach(d => {
+            rows.push(['Team driver', '', t.team_name, d.driver_name,
+                d.career_number != null ? '#' + d.career_number : '',
+                d.manufacturer_name || '', ...stats(d)]);
+        });
+    });
+
+    // csvFilename already puts gtec- on the front, and most season names
+    // start with it too, so it is dropped here rather than doubled.
+    const slug = (seasonName || 'season').toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').replace(/^gtec-/, '');
+    downloadCsv(slug + '-podium',
+        ['Category', 'Position', 'Team', 'Driver', 'Number', 'Manufacturer',
+         'Points', 'Wins', 'Podiums', 'Poles', 'Fastest Laps', 'Races'],
+        rows.map(r => r.map(v => v == null ? '' : String(v))));
 }
 
 async function syncAllTeamsToSeason(seasonId) {
