@@ -2076,7 +2076,7 @@ async function viewSeasonTeams(seasonId, seasonName) {
     const panel = document.getElementById('season-teams-panel');
     panel.innerHTML = '<div class="loading-state">Loading registrations…</div>';
 
-    const [tsRes, drvRes, carsRes] = await Promise.all([
+    const [tsRes, drvRes, carsRes, evRes] = await Promise.all([
         sb.from('team_seasons')
             .select('*, teams(id,name), manufacturers(name,brand_color)')
             .eq('season_id', seasonId)
@@ -2090,12 +2090,24 @@ async function viewSeasonTeams(seasonId, seasonName) {
         sb.from('manufacturer_cars')
             .select('id,manufacturer_id,name,is_active')
             .order('name'),
+        // Whether this season still has racing to come. A car chosen
+        // after the last flag changes nothing that was run and would
+        // only matter if somebody regenerated the grid, so the picker
+        // closes rather than inviting a pointless edit.
+        sb.from('events').select('status, starts_at')
+            .eq('season_id', seasonId).neq('status', 'cancelled'),
     ]);
 
     if (tsRes.error) { panel.innerHTML = `<div class="loading-state">${esc(tsRes.error.message)}</div>`; return; }
 
     const data = tsRes.data || [];
     const allDrivers = drvRes.data || [];
+    const evs = evRes.data || [];
+    const nowMs = Date.now();
+    const seasonDone = evs.length > 0 && !evs.some(e =>
+        e.status === 'scheduled' || e.status === 'in_progress'
+        || (e.starts_at && new Date(e.starts_at).getTime() > nowMs));
+
     const carsByMfr = new Map();
     (carsRes.data || []).forEach(c => {
         if (!carsByMfr.has(c.manufacturer_id)) carsByMfr.set(c.manufacturer_id, []);
@@ -2138,6 +2150,14 @@ async function viewSeasonTeams(seasonId, seasonName) {
                     // than silently falling back.
                     const cars = (carsByMfr.get(ts.manufacturer_id) || [])
                         .filter(c => c.is_active || c.id === ts.car_id);
+                    if (seasonDone) {
+                        // Shown, not editable. What they ran is a matter of
+                        // record now.
+                        const ran = cars.find(c => c.id === ts.car_id);
+                        return `<span class="td-muted" style="font-size:.82rem">${
+                            ran ? esc(ran.name) : esc(ts.manufacturers?.car_name || 'Manufacturer default')
+                        }</span><div class="td-muted" style="font-size:.7rem;opacity:.7">Season complete</div>`;
+                    }
                     if (!cars.length) return '<span class="td-muted" style="font-size:.8rem">No cars listed for this manufacturer</span>';
                     return `<select class="ts-car" onchange="setTeamSeasonCar('${ts.id}', this.value, '${seasonId}', '${esc(seasonName)}')">
                         <option value="">Manufacturer default</option>
