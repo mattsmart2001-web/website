@@ -373,4 +373,299 @@
             if (btn) setTimeout(() => { btn.disabled = false; btn.textContent = was; }, 2200);
         }
     };
+    /* ================================================================
+       The full podium: top three drivers and top three teams, on one
+       centred, symmetrical card.
+
+           window.gtecPodiumCard({
+               season:  { name },
+               drivers: [ {display_name, career_number, photo_url,
+                           team_name, manufacturer_name,
+                           manufacturer_color, points, wins}, ... x3 ],
+               teams:   [ {name, manufacturer_name, manufacturer_color,
+                           points, wins, drivers:[{display_name}]}, ...x3 ],
+               buttonEl,
+           });
+
+       Everything is measured and placed from the centre line rather
+       than from a left margin, so a long team name grows outwards in
+       both directions and the card stays balanced whatever the data
+       happens to be.
+       ================================================================ */
+
+    const PW_ = 1080, PH_ = 1300;
+    // Gold, silver, bronze. The second and third rings are what make the
+    // order readable before a single word has been read.
+    const PLACE = ['#ffd166', '#cbd5e1', '#cd8b5a'];
+
+    // Draws a line made of several pieces as one centred group, instead
+    // of centring each piece and watching them drift apart.
+    function centredGroup(ctx, cy, pieces) {
+        let total = 0;
+        pieces.forEach(p => { ctx.font = p.font; p.w = ctx.measureText(p.text).width; total += p.w + (p.gap || 0); });
+        let x = (PW_ - total) / 2;
+        ctx.textAlign = 'left';
+        pieces.forEach(p => {
+            ctx.font = p.font; ctx.fillStyle = p.fill;
+            ctx.fillText(p.text, x, cy);
+            x += p.w + (p.gap || 0);
+        });
+    }
+
+    async function drawPodiumColumn(ctx, cx, top, d, idx) {
+        const big = idx === 0;
+        const r   = big ? 82 : 62;
+        const ring = PLACE[idx];
+        const pcy = top + r;
+
+        const photo = await loadImage(d.photo_url);
+        ctx.save();
+        ctx.beginPath(); ctx.arc(cx, pcy, r, 0, Math.PI * 2); ctx.clip();
+        ctx.fillStyle = TBG2(); ctx.fillRect(cx - r, pcy - r, r * 2, r * 2);
+        if (photo) {
+            const ar = photo.width / photo.height;
+            let dw = r * 2, dh = r * 2;
+            if (ar > 1) dw = dh * ar; else dh = dw / ar;
+            ctx.drawImage(photo, cx - dw / 2, pcy - dh / 2, dw, dh);
+        } else {
+            const ini = (d.display_name || '?').replace(/[^A-Za-z ]/g, '')
+                .split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase();
+            ctx.fillStyle = 'rgba(255,209,102,0.22)';
+            ctx.font = `400 ${big ? 84 : 62}px ${ANTON.stack}`;
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(ini || '?', cx, pcy + 3);
+            ctx.textBaseline = 'alphabetic';
+        }
+        ctx.restore();
+        ctx.strokeStyle = ring; ctx.lineWidth = big ? 4 : 3;
+        ctx.beginPath(); ctx.arc(cx, pcy, r, 0, Math.PI * 2); ctx.stroke();
+
+        // Position chip, sitting on the bottom edge of the portrait.
+        const chr = big ? 27 : 23;
+        const chy = pcy + r;
+        ctx.fillStyle = TBG();
+        ctx.beginPath(); ctx.arc(cx, chy, chr + 4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = ring;
+        ctx.beginPath(); ctx.arc(cx, chy, chr, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#0a0e15';
+        ctx.font = `400 ${big ? 36 : 31}px ${ANTON.stack}`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(idx + 1), cx, chy + 2);
+        ctx.textBaseline = 'alphabetic';
+
+        const colW = big ? 330 : 300;
+        let y = chy + chr + 50;
+
+        const nm = (d.display_name || '').toUpperCase();
+        const nmSize = fitText(ctx, nm, colW, big ? 44 : 36, ANTON, 20);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `400 ${nmSize}px ${ANTON.stack}`;
+        ctx.fillText(nm, cx, y);
+
+        y += 32;
+        const sub = d.team_name || 'Free agent';
+        const subSize = fitText(ctx, sub, colW, 19, { weight: '600', stack: '"Inter", system-ui, sans-serif' }, 13);
+        ctx.fillStyle = MUTED;
+        ctx.font = `600 ${subSize}px "Inter", system-ui, sans-serif`;
+        ctx.fillText(sub, cx, y);
+
+        // The slot is advanced whether or not there is a marque to put in
+        // it, so a free agent's points stay on the same baseline as the
+        // other two. Otherwise one column rides 24px high and the row
+        // stops reading as a podium.
+        y += 24;
+        if (d.manufacturer_name) {
+            ctx.fillStyle = 'rgba(148,163,184,0.72)';
+            ctx.font = `800 13px ${ORBIT.stack}`;
+            ctx.fillText(d.manufacturer_name.toUpperCase(), cx, y);
+        }
+
+        y += 44;
+        ctx.fillStyle = ring;
+        ctx.font = `400 ${big ? 50 : 42}px ${ANTON.stack}`;
+        ctx.fillText(String(d.points ?? 0), cx, y);
+        ctx.fillStyle = 'rgba(148,163,184,0.7)';
+        ctx.font = `800 13px ${ORBIT.stack}`;
+        ctx.fillText('POINTS', cx, y + 22);
+
+        ctx.textAlign = 'left';
+    }
+
+    function drawTeamRow(ctx, cy, t, idx) {
+        const ring = PLACE[idx];
+
+        // Position chip and team name as one centred group.
+        const chipD = 42;
+        const name = (t.name || '').toUpperCase();
+        let nmSize = fitText(ctx, name, PW_ - 300, 40, ANTON, 22);
+        ctx.font = `400 ${nmSize}px ${ANTON.stack}`;
+        const nmW = ctx.measureText(name).width;
+        const total = chipD + 20 + nmW;
+        let x = (PW_ - total) / 2;
+
+        ctx.fillStyle = ring;
+        roundRect(ctx, x, cy - chipD + 10, chipD, chipD, 9); ctx.fill();
+        ctx.fillStyle = '#0a0e15';
+        ctx.font = `400 30px ${ANTON.stack}`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(idx + 1), x + chipD / 2, cy - chipD + 10 + chipD / 2 + 1);
+        ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `400 ${nmSize}px ${ANTON.stack}`;
+        ctx.fillText(name, x + chipD + 20, cy);
+
+        // One quiet line beneath: marque, points, and the drivers who
+        // actually won it.
+        const bits = [];
+        if (t.manufacturer_name) bits.push(t.manufacturer_name);
+        bits.push((t.points ?? 0) + ' pts');
+        const who = (t.drivers || []).map(d => d.display_name).filter(Boolean);
+        if (who.length) bits.push(who.join(' & '));
+        const line = bits.join('   ·   ');
+        const lsz = fitText(ctx, line, PW_ - 200, 19, { weight: '600', stack: '"Inter", system-ui, sans-serif' }, 13);
+        ctx.textAlign = 'center';
+        ctx.fillStyle = MUTED;
+        ctx.font = `600 ${lsz}px "Inter", system-ui, sans-serif`;
+        ctx.fillText(line, PW_ / 2, cy + 30);
+        ctx.textAlign = 'left';
+    }
+
+    function sectionLabel(ctx, text, y) {
+        const hasLS = ('letterSpacing' in ctx);
+        if (hasLS) ctx.letterSpacing = '7px';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = GOLD;
+        ctx.font = `800 20px ${ORBIT.stack}`;
+        ctx.fillText(text, PW_ / 2, y);
+        if (hasLS) ctx.letterSpacing = '0px';
+
+        // Short rules either side, so the label reads as a divider.
+        ctx.font = `800 20px ${ORBIT.stack}`;
+        const w = ctx.measureText(text).width + 90;
+        ctx.strokeStyle = 'rgba(255,209,102,0.22)'; ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(90, y - 7); ctx.lineTo(PW_ / 2 - w / 2, y - 7);
+        ctx.moveTo(PW_ / 2 + w / 2, y - 7); ctx.lineTo(PW_ - 90, y - 7);
+        ctx.stroke();
+        ctx.textAlign = 'left';
+    }
+
+    async function drawPodium(opts) {
+        const { season = {}, drivers = [], teams = [] } = opts;
+        const canvas = document.createElement('canvas');
+        canvas.width = PW_; canvas.height = PH_;
+        const ctx = canvas.getContext('2d');
+        const hasLS = ('letterSpacing' in ctx);
+        const setLS = v => { if (hasLS) ctx.letterSpacing = v; };
+
+        ctx.fillStyle = TBG();
+        ctx.fillRect(0, 0, PW_, PH_);
+        const wash = ctx.createLinearGradient(0, 0, 0, PH_);
+        wash.addColorStop(0, TA('bg1', 0.9));
+        wash.addColorStop(0.5, TA('bg', 0.2));
+        wash.addColorStop(1, TA('bg1', 0.8));
+        ctx.fillStyle = wash; ctx.fillRect(0, 0, PW_, PH_);
+
+        // Starfield, sized to this canvas.
+        let seed = 20261128;
+        const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+        for (let i = 0; i < 240; i++) {
+            const x = rnd() * PW_, y = rnd() * PH_, r = rnd() * 1.4 + 0.3;
+            ctx.fillStyle = `rgba(255,255,255,${(rnd() * 0.22 + 0.04).toFixed(3)})`;
+            ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+        }
+
+        ctx.strokeStyle = 'rgba(255,209,102,0.30)'; ctx.lineWidth = 2;
+        roundRect(ctx, 24, 24, PW_ - 48, PH_ - 48, 20); ctx.stroke();
+
+        const logo = await loadImage('/endurance/assets/gtec-logo.png');
+        if (logo) {
+            const lw = 210, lh = lw * (logo.height / logo.width);
+            ctx.globalAlpha = 0.95;
+            ctx.drawImage(logo, (PW_ - lw) / 2, 70, lw, lh);
+            ctx.globalAlpha = 1;
+        }
+
+        ctx.textAlign = 'center';
+        setLS('6px');
+        ctx.fillStyle = GOLD;
+        ctx.font = `800 19px ${ORBIT.stack}`;
+        ctx.fillText((season.name || 'Season').toUpperCase(), PW_ / 2, 178);
+        setLS('0px');
+
+        ctx.fillStyle = '#ffffff';
+        const tSize = fitText(ctx, 'FINAL PODIUM', PW_ - 220, 96, ANTON, 54);
+        ctx.font = `400 ${tSize}px ${ANTON.stack}`;
+        ctx.fillText('FINAL PODIUM', PW_ / 2, 268);
+        ctx.textAlign = 'left';
+
+        /* ---------- drivers ---------- */
+        sectionLabel(ctx, 'DRIVERS', 330);
+
+        // Second and third sit lower than the winner, the way a podium does.
+        const cols = [
+            { cx: PW_ / 2,       top: 366, d: drivers[0] },
+            { cx: PW_ / 2 - 316, top: 404, d: drivers[1] },
+            { cx: PW_ / 2 + 316, top: 404, d: drivers[2] },
+        ];
+        // Drawn outside in, so the winner's larger ring overlaps nothing.
+        for (const c of [cols[1], cols[2], cols[0]]) {
+            if (c.d) await drawPodiumColumn(ctx, c.cx, c.top, c.d, cols.indexOf(c));
+        }
+
+        /* ---------- teams ---------- */
+        sectionLabel(ctx, 'TEAMS', 790);
+
+        let ty = 862;
+        (teams || []).slice(0, 3).forEach((t, i) => {
+            if (i) {
+                ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = 1;
+                ctx.beginPath(); ctx.moveTo(170, ty - 72); ctx.lineTo(PW_ - 170, ty - 72); ctx.stroke();
+            }
+            drawTeamRow(ctx, ty, t, i);
+            ty += 122;
+        });
+
+        ctx.textAlign = 'center';
+        setLS('4px');
+        ctx.fillStyle = 'rgba(148,163,184,0.75)';
+        ctx.font = `800 18px ${ORBIT.stack}`;
+        ctx.fillText(SITE.toUpperCase(), PW_ / 2, PH_ - 62);
+        setLS('0px');
+        ctx.textAlign = 'left';
+
+        return canvas;
+    }
+
+    window.gtecPodiumCard = async function (opts) {
+        const btn = opts.buttonEl;
+        const was = btn ? btn.textContent : null;
+        if (btn) { btn.disabled = true; btn.textContent = 'Preparing…'; }
+        try {
+            await ensureFonts();
+            const canvas = await drawPodium(opts);
+            const blob = await canvasToBlob(canvas);
+            const slug = (opts.season?.name || 'season').toLowerCase()
+                .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+            const file = new File([blob], `gtec-${slug}-podium.png`, { type: 'image/png' });
+
+            if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                await navigator.share({ files: [file], title: 'GTEC Final Podium' });
+                if (btn) btn.textContent = 'Shared';
+            } else {
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url; a.download = file.name;
+                document.body.appendChild(a); a.click(); a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+                if (btn) btn.textContent = 'Downloaded';
+            }
+        } catch (err) {
+            if (btn) btn.textContent = 'Could not make the card';
+            throw err;
+        } finally {
+            if (btn) setTimeout(() => { btn.disabled = false; btn.textContent = was; }, 2200);
+        }
+    };
 })();

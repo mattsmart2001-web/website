@@ -1974,6 +1974,7 @@ async function renderSeasons() {
                     <button class="btn-icon" onclick="openPreSeasonModal('${s.id}','${esc(s.name)}')">Pre-Season</button>
                     <button class="btn-icon" onclick="exportSeasonPodiumCsv('${s.id}','${esc(s.name)}')" title="Top three drivers and top three teams with their drivers, for the awards">Podium CSV</button>
                     <button class="btn-icon" onclick="makeChampionsCard(this,'${s.id}','${esc(s.name)}')" title="A shareable PNG of this season's drivers' and teams' champions">Champions PNG</button>
+                    <button class="btn-icon" onclick="makePodiumCard(this,'${s.id}','${esc(s.name)}')" title="A shareable PNG of the top three drivers and top three teams">Podium PNG</button>
                     <button class="btn-icon" onclick="generateSeasonCards('${s.id}','${esc(s.name)}',${s.year})" title="Lock a Trading Card snapshot for every driver who raced this season">Cards</button>
                     <button class="btn-icon danger" onclick="clearSeasonCards('${s.id}','${esc(s.name)}')" title="Unlock - deletes this season's locked cards, so My Collection and Season Wrapped fall back to live &quot;so far&quot; data">Unlock Cards</button>
                     <button class="btn-icon" onclick="editSeason('${s.id}')">Edit</button>
@@ -2411,6 +2412,51 @@ async function makeChampionsCard(btn, seasonId, seasonName) {
                 drivers: (drivers || []).filter(d => d.team_id === champT.team_id).sort(order)
                     .map(d => ({ display_name: d.driver_name, points: d.points })),
             },
+            buttonEl: btn,
+        });
+    } catch (e) {
+        toast('Could not draw the card: ' + (e?.message || e), 'error');
+    }
+}
+
+// The same two tables again, this time the whole podium rather than
+// just the winners: three drivers, three teams, one centred graphic.
+async function makePodiumCard(btn, seasonId, seasonName) {
+    const [{ data: drivers, error: dErr }, { data: teams, error: tErr }] = await Promise.all([
+        sb.from('driver_standings').select('*').eq('season_id', seasonId),
+        sb.from('team_standings').select('*').eq('season_id', seasonId),
+    ]);
+    if (dErr || tErr) { toast((dErr || tErr).message, 'error'); return; }
+    if (!(drivers || []).length) { toast('No standings for this season yet.', 'error'); return; }
+
+    const order = (a, b) => (b.points - a.points) || (b.wins - a.wins) || (b.podiums - a.podiums);
+    const top3 = [...drivers].sort(order).slice(0, 3);
+
+    // One request for all three portraits rather than three.
+    const { data: photos } = await sb.from('drivers')
+        .select('id,photo_url').in('id', top3.map(d => d.driver_id));
+    const photoBy = new Map((photos || []).map(p => [p.id, p.photo_url]));
+
+    try {
+        await window.gtecPodiumCard({
+            season: { name: seasonName },
+            drivers: top3.map(d => ({
+                display_name: d.driver_name,
+                career_number: d.career_number,
+                photo_url: photoBy.get(d.driver_id) || null,
+                team_name: d.team_name,
+                manufacturer_name: d.manufacturer_name,
+                manufacturer_color: d.brand_color,
+                points: d.points, wins: d.wins,
+            })),
+            teams: [...(teams || [])].sort(order).slice(0, 3).map(t => ({
+                name: t.team_name,
+                manufacturer_name: t.manufacturer_name,
+                manufacturer_color: t.brand_color,
+                points: t.points, wins: t.wins,
+                drivers: drivers.filter(d => d.team_id === t.team_id).sort(order)
+                    .map(d => ({ display_name: d.driver_name })),
+            })),
             buttonEl: btn,
         });
     } catch (e) {
