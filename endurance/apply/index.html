@@ -313,6 +313,7 @@
                         <select id="field-mfr" name="preferred_manufacturer_id" required>
                             <option value="">Select…</option>
                         </select>
+                        <div class="hint" id="mfr-cars-hint">Pick a manufacturer to see the Gr.3 cars it runs.</div>
                     </div>
                     <!-- Team-only: team name + teammate info -->
                     <div class="form-group team-only" style="grid-column:1/-1;background:rgba(255,209,102,0.06);border:1px solid rgba(255,209,102,0.2);border-radius:8px;padding:0.85rem 1rem">
@@ -458,15 +459,48 @@ document.getElementById('field-nationality').innerHTML = window.gtecCountryOptio
     }
 })();
 
-// Load manufacturers for dropdown
+// Load manufacturers for dropdown. A manufacturer is no longer one car:
+// you choose any Gr.3 car it makes, so the option is the marque alone and
+// the cars are listed underneath once one is picked. Manufacturers whose
+// cars have not been listed yet fall back to the nominated car.
 (async () => {
-    const { data: mfrs } = await sb.from('manufacturers').select('id, name, car_name').order('name');
+    const [{ data: mfrs }, { data: cars }] = await Promise.all([
+        sb.from('manufacturers').select('id, name, car_name').order('name'),
+        sb.from('manufacturer_cars').select('manufacturer_id, name, is_active').order('name'),
+    ]);
+
+    const carsByMfr = new Map();
+    (cars || []).forEach(c => {
+        if (!c.is_active) return;
+        if (!carsByMfr.has(c.manufacturer_id)) carsByMfr.set(c.manufacturer_id, []);
+        carsByMfr.get(c.manufacturer_id).push(c.name);
+    });
+
+    const fallback = new Map();
     const sel = document.getElementById('field-mfr');
     (mfrs || []).forEach(m => {
+        if (m.car_name) fallback.set(m.id, m.car_name);
         const opt = document.createElement('option');
         opt.value = m.id;
-        opt.textContent = m.name + (m.car_name ? ' · ' + m.car_name : '');
+        opt.textContent = m.name;
         sel.appendChild(opt);
+    });
+
+    const hint = document.getElementById('mfr-cars-hint');
+    sel.addEventListener('change', () => {
+        if (!hint) return;
+        const id = sel.value;
+        if (!id) { hint.textContent = 'Pick a manufacturer to see the Gr.3 cars it runs.'; return; }
+        const list = carsByMfr.get(id) || [];
+        if (list.length) {
+            hint.textContent = (list.length === 1 ? 'Gr.3 car: ' : 'Gr.3 cars you can choose from: ')
+                + list.join(', ');
+            return;
+        }
+        const one = fallback.get(id);
+        hint.textContent = one
+            ? 'Gr.3 car: ' + one
+            : 'The Gr.3 cars for this manufacturer are being confirmed.';
     });
 })();
 
