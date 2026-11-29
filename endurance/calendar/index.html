@@ -520,8 +520,34 @@ async function load() {
         .select('id, name, year, starts_on, ends_on, description, is_active')
         .order('year', { ascending: false });
 
-    const season = (seasons || []).find(s => s.is_active) || (seasons || [])[0];
-    const finished = season && !season.is_active;
+    /* Which season's calendar to show, and whether it has been run.
+
+       Picked from the rounds rather than from the active flag. Between
+       seasons the most useful calendar is next season's, as soon as it
+       exists: that is the thing people are waiting for. And "finished"
+       has to mean every round has been raced, not merely that the flag
+       is off, or a freshly built season 2 calendar sitting there
+       unactivated would announce itself as complete over a list of
+       dates that have not happened yet.
+
+       One extra query, a few rows per season, to know which seasons
+       still have rounds to come. */
+    const { data: allEvents } = await sb.from('events')
+        .select('season_id, status, starts_at')
+        .neq('status', 'cancelled');
+    const nowMs = Date.now();
+    const pending = new Set(), ever = new Set();
+    for (const e of (allEvents || [])) {
+        ever.add(e.season_id);
+        const toCome = e.status === 'scheduled' || e.status === 'in_progress'
+            || (e.starts_at && new Date(e.starts_at).getTime() > nowMs);
+        if (toCome) pending.add(e.season_id);
+    }
+    const season = (seasons || []).find(s => s.is_active)
+        || (seasons || []).find(s => pending.has(s.id))
+        || (seasons || []).find(s => ever.has(s.id))
+        || (seasons || [])[0];
+    const finished = season && !pending.has(season.id) && ever.has(season.id);
 
     if (!season) {
         document.getElementById('season-sub').textContent = 'No seasons yet.';
