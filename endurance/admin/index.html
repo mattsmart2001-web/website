@@ -1512,6 +1512,7 @@ async function renderManufacturers() {
                 <td class="td-muted">${esc(m.country) || '—'}</td>
                 <td>${m.brand_color ? `<div class="color-swatch"><div class="swatch" style="background:${esc(m.brand_color)}"></div>${esc(m.brand_color)}</div>` : '<span class="td-muted">—</span>'}</td>
                 <td><div class="row-actions">
+                    <button class="btn-icon" onclick="openMfrCarsModal('${m.id}','${esc(m.name)}')">Cars</button>
                     <button class="btn-icon" onclick="editManufacturer('${m.id}')">Edit</button>
                     <button class="btn-icon danger" onclick="deleteManufacturer('${m.id}','${esc(m.name)}')">Delete</button>
                 </div></td>
@@ -1718,6 +1719,112 @@ async function deleteCredit(id, name) {
     if (error) { toast(error.message, 'error'); return; }
     toast('Credit removed.', 'success');
     await renderCredits();
+}
+
+/* ============================================================
+   A manufacturer's Gr.3 cars.
+
+   From season 2 a team picks any Gr.3 car its manufacturer makes, so
+   each manufacturer needs a list rather than the single nominated car.
+   Write the names exactly as GT7 writes them: this is what appears on
+   the timing board and beside a driver's name in results.
+
+   Retire a car rather than deleting it when Gran Turismo drops one.
+   Deleting clears the choice from any team or driver pointing at it;
+   retiring keeps the name readable and only takes it out of the picker.
+   ============================================================ */
+/* The team's car for a season. Null means the manufacturer's default,
+   which is what every team ran before this existed. The database
+   refuses a car the team's locked manufacturer does not make, so a
+   mismatch surfaces as a message rather than as a wrong car on the
+   timing board. */
+async function setTeamSeasonCar(teamSeasonId, carId, seasonId, seasonName) {
+    const { error } = await sb.from('team_seasons')
+        .update({ car_id: carId || null }).eq('id', teamSeasonId);
+    if (error) { toast(error.message, 'error'); await viewSeasonTeams(seasonId, seasonName); return; }
+    toast(carId ? 'Car set.' : 'Back to the manufacturer default.', 'success');
+}
+
+async function openMfrCarsModal(mfrId, mfrName) {
+    openModal(`${mfrName} · Gr.3 Cars`,
+        '<div id="mfr-cars-body"><div class="loading-state">Loading…</div></div>',
+        `<button class="btn btn-ghost" onclick="closeModal()">Done</button>`);
+    await renderMfrCars(mfrId, mfrName);
+}
+
+async function renderMfrCars(mfrId, mfrName) {
+    const body = document.getElementById('mfr-cars-body');
+    if (!body) return;
+    const { data, error } = await sb.from('manufacturer_cars')
+        .select('*').eq('manufacturer_id', mfrId).order('sort_order').order('name');
+    if (error) { body.innerHTML = `<div class="empty-state">${esc(error.message)}</div>`; return; }
+
+    const rows = !data.length
+        ? `<div class="empty-state">No cars listed yet. Add the Gr.3 cars ${esc(mfrName)} makes in GT7.</div>`
+        : `<table style="width:100%"><thead><tr>
+               <th>Car</th><th style="width:70px">Order</th><th style="width:90px">In picker</th><th></th>
+           </tr></thead><tbody>${data.map(c => `
+               <tr${c.is_active ? '' : ' style="opacity:0.5"'}>
+                   <td><strong>${esc(c.name)}</strong></td>
+                   <td class="td-muted">${c.sort_order}</td>
+                   <td>${c.is_active
+                        ? '<span class="badge badge-green">Yes</span>'
+                        : '<span class="badge badge-muted">Retired</span>'}</td>
+                   <td><div class="row-actions">
+                       <button class="btn-icon" onclick="toggleMfrCar('${c.id}',${c.is_active ? 'false' : 'true'},'${mfrId}','${esc(mfrName)}')">${c.is_active ? 'Retire' : 'Restore'}</button>
+                       <button class="btn-icon danger" onclick="deleteMfrCar('${c.id}','${esc(c.name)}','${mfrId}','${esc(mfrName)}')">Delete</button>
+                   </div></td>
+               </tr>`).join('')}</tbody></table>`;
+
+    body.innerHTML = `
+        ${rows}
+        <div class="form-row" style="margin-top:1rem;align-items:flex-end">
+            <div class="form-group" style="flex:2">
+                <label>Add a car</label>
+                <input type="text" id="mfr-car-name" placeholder="e.g. 911 RSR (991)"
+                       onkeydown="if(event.key==='Enter'){event.preventDefault();addMfrCar('${mfrId}','${esc(mfrName)}')}">
+                <div class="form-hint">Exactly as GT7 names it</div>
+            </div>
+            <div class="form-group" style="flex:0 0 90px">
+                <label>Order</label>
+                <input type="number" id="mfr-car-order" value="100" step="10">
+            </div>
+            <div class="form-group" style="flex:0 0 auto">
+                <button class="btn btn-primary" onclick="addMfrCar('${mfrId}','${esc(mfrName)}')">Add</button>
+            </div>
+        </div>`;
+}
+
+async function addMfrCar(mfrId, mfrName) {
+    const el = document.getElementById('mfr-car-name');
+    const name = (el?.value || '').trim();
+    if (!name) { toast('Enter the car name.', 'error'); return; }
+    const order = parseInt(document.getElementById('mfr-car-order')?.value, 10) || 100;
+    const { error } = await sb.from('manufacturer_cars')
+        .insert({ manufacturer_id: mfrId, name, sort_order: order });
+    // The unique index is on (manufacturer, name), so a repeat is a
+    // duplicate rather than anything to worry about.
+    if (error) {
+        toast(/duplicate|unique/i.test(error.message) ? 'That car is already listed.' : error.message, 'error');
+        return;
+    }
+    toast('Car added.', 'success');
+    await renderMfrCars(mfrId, mfrName);
+}
+
+async function toggleMfrCar(id, makeActive, mfrId, mfrName) {
+    const { error } = await sb.from('manufacturer_cars')
+        .update({ is_active: makeActive }).eq('id', id);
+    if (error) { toast(error.message, 'error'); return; }
+    await renderMfrCars(mfrId, mfrName);
+}
+
+async function deleteMfrCar(id, name, mfrId, mfrName) {
+    if (!confirm(`Delete ${name}? Any team or driver who picked it loses that choice and falls back to the manufacturer's default car. Retire it instead if GT7 has simply dropped it.`)) return;
+    const { error } = await sb.from('manufacturer_cars').delete().eq('id', id);
+    if (error) { toast(error.message, 'error'); return; }
+    toast('Car deleted.', 'success');
+    await renderMfrCars(mfrId, mfrName);
 }
 
 function openManufacturerModal(m = {}) {
@@ -1975,7 +2082,7 @@ async function viewSeasonTeams(seasonId, seasonName) {
     const panel = document.getElementById('season-teams-panel');
     panel.innerHTML = '<div class="loading-state">Loading registrations…</div>';
 
-    const [tsRes, drvRes] = await Promise.all([
+    const [tsRes, drvRes, carsRes] = await Promise.all([
         sb.from('team_seasons')
             .select('*, teams(id,name), manufacturers(name,brand_color)')
             .eq('season_id', seasonId)
@@ -1983,12 +2090,23 @@ async function viewSeasonTeams(seasonId, seasonName) {
         sb.from('drivers')
             .select('id,display_name,career_number,current_team_id')
             .order('display_name'),
+        // Every manufacturer's Gr.3 cars, so each team row can offer the
+        // ones its own manufacturer makes. A couple of hundred rows at
+        // most, so one fetch beats one per team.
+        sb.from('manufacturer_cars')
+            .select('id,manufacturer_id,name,is_active')
+            .order('sort_order').order('name'),
     ]);
 
     if (tsRes.error) { panel.innerHTML = `<div class="loading-state">${esc(tsRes.error.message)}</div>`; return; }
 
     const data = tsRes.data || [];
     const allDrivers = drvRes.data || [];
+    const carsByMfr = new Map();
+    (carsRes.data || []).forEach(c => {
+        if (!carsByMfr.has(c.manufacturer_id)) carsByMfr.set(c.manufacturer_id, []);
+        carsByMfr.get(c.manufacturer_id).push(c);
+    });
 
     // Group drivers by their current_team_id; collect unaffiliated separately
     const registeredTeamIds = new Set(data.map(ts => ts.teams?.id).filter(Boolean));
@@ -2003,7 +2121,7 @@ async function viewSeasonTeams(seasonId, seasonName) {
         }
     });
 
-    const rows = data.length === 0 ? `<tr><td colspan="4"><div class="empty-state">No teams registered for this season yet.</div></td></tr>` :
+    const rows = data.length === 0 ? `<tr><td colspan="5"><div class="empty-state">No teams registered for this season yet.</div></td></tr>` :
         data.map(ts => {
             const teamId = ts.teams?.id;
             const drivers = teamId ? (driversByTeam.get(teamId) || []) : [];
@@ -2020,6 +2138,18 @@ async function viewSeasonTeams(seasonId, seasonName) {
                     ${ts.manufacturers?.brand_color ? `<div class="color-swatch"><div class="swatch" style="background:${esc(ts.manufacturers.brand_color)}"></div></div>` : ''}
                     ${esc(ts.manufacturers?.name) || '—'}
                 </td>
+                <td>${(() => {
+                    // A retired car still shows while a team is on it, so
+                    // the row says what they are actually running rather
+                    // than silently falling back.
+                    const cars = (carsByMfr.get(ts.manufacturer_id) || [])
+                        .filter(c => c.is_active || c.id === ts.car_id);
+                    if (!cars.length) return '<span class="td-muted" style="font-size:.8rem">No cars listed for this manufacturer</span>';
+                    return `<select class="ts-car" onchange="setTeamSeasonCar('${ts.id}', this.value, '${seasonId}', '${esc(seasonName)}')">
+                        <option value="">Manufacturer default</option>
+                        ${cars.map(c => `<option value="${c.id}" ${c.id === ts.car_id ? 'selected' : ''}>${esc(c.name)}${c.is_active ? '' : ' (retired)'}</option>`).join('')}
+                    </select>`;
+                })()}</td>
                 <td class="td-muted">${ts.registered_at ? ts.registered_at.slice(0,10) : '—'}</td>
                 <td><div class="row-actions">
                     <button class="btn-icon danger" onclick="removeTeamSeason('${ts.id}')">Remove</button>
@@ -2050,7 +2180,7 @@ async function viewSeasonTeams(seasonId, seasonName) {
                 </button>
             </div>
             <table><thead><tr>
-                <th>Team &amp; Drivers</th><th>Manufacturer (locked)</th><th>Registered</th><th></th>
+                <th>Team &amp; Drivers</th><th>Manufacturer (locked)</th><th>Car</th><th>Registered</th><th></th>
             </tr></thead><tbody>${rows}</tbody></table>
         </div>
         ${soloSection}`;
@@ -3603,9 +3733,9 @@ async function viewEventEntries(eventId, eventName, seasonId) {
 
 async function registerAllSeasonTeams(eventId, eventName, seasonId) {
     const [{ data: ts }, { data: existing }, { data: freeAgents }, { data: entryDrivers }, { data: anyDrivers }, { data: absenceRows }] = await Promise.all([
-        sb.from('team_seasons').select('team_id, manufacturer_id, manufacturers(name)').eq('season_id', seasonId),
+        sb.from('team_seasons').select('team_id, manufacturer_id, car_id, manufacturers(name,car_name), manufacturer_cars(name)').eq('season_id', seasonId),
         sb.from('entries').select('id, team_id, car_number').eq('event_id', eventId),
-        sb.from('drivers').select('id, display_name, career_number, current_manufacturer_id, manufacturers(name,car_name)').is('current_team_id', null).not('user_id', 'is', null),
+        sb.from('drivers').select('id, display_name, career_number, current_manufacturer_id, car_id, manufacturers(name,car_name), manufacturer_cars(name)').is('current_team_id', null).not('user_id', 'is', null),
         sb.from('entry_drivers').select('driver_id, entry_id, entries!inner(event_id)').eq('entries.event_id', eventId),
         sb.from('drivers').select('current_team_id, teams!current_team_id(id, name, manufacturer_id, manufacturers(name))').not('current_team_id', 'is', null),
         sb.from('driver_event_absences').select('driver_id').eq('event_id', eventId),
@@ -3683,7 +3813,10 @@ async function registerAllSeasonTeams(eventId, eventName, seasonId) {
             event_id:        eventId,
             team_id:         r.team_id,
             manufacturer_id: r.manufacturer_id,
-            car_model:       r.manufacturers?.car_name || r.manufacturers?.name || 'TBC',
+            // The team's pick for the season, then the manufacturer's
+            // nominated car, then its name. Teams that have not chosen
+            // behave exactly as they did before this existed.
+            car_model:       r.manufacturer_cars?.name || r.manufacturers?.car_name || r.manufacturers?.name || 'TBC',
             status:          'confirmed',
         }));
 
@@ -3799,7 +3932,7 @@ async function registerAllSeasonTeams(eventId, eventName, seasonId) {
             team_id:  null,
             status:   'confirmed',
             car_number:      d.career_number || null,
-            car_model:       d.manufacturers?.car_name || d.manufacturers?.name || 'TBC',
+            car_model:       d.manufacturer_cars?.name || d.manufacturers?.car_name || d.manufacturers?.name || 'TBC',
             manufacturer_id: d.current_manufacturer_id || null,
         }));
         const { data: created, error: soloErr } = await sb.from('entries').insert(soloEntries).select('id');
@@ -4032,7 +4165,7 @@ async function saveOneDriver(eventId, eventName, seasonId) {
     if (!d.driver_id) { toast('Select a driver.', 'error'); return; }
 
     const { data: dr, error: drErr } = await sb.from('drivers')
-        .select('id, display_name, career_number, current_manufacturer_id, manufacturers(name, car_name)')
+        .select('id, display_name, career_number, current_manufacturer_id, car_id, manufacturers(name, car_name), manufacturer_cars(name)')
         .eq('id', d.driver_id).single();
     if (drErr || !dr) { toast(drErr?.message || 'Could not read that driver.', 'error'); return; }
 
@@ -4054,7 +4187,7 @@ async function saveOneDriver(eventId, eventName, seasonId) {
         team_id:         null,
         status:          'confirmed',
         car_number:      dr.career_number || null,
-        car_model:       dr.manufacturers?.car_name || dr.manufacturers?.name || 'TBC',
+        car_model:       dr.manufacturer_cars?.name || dr.manufacturers?.car_name || dr.manufacturers?.name || 'TBC',
         manufacturer_id: dr.current_manufacturer_id || null,
     }).select('id').single();
     if (error) { toast(error.message, 'error'); return; }
