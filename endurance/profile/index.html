@@ -1018,8 +1018,13 @@
                 </div>
                 <div class="form-group">
                     <label class="field-label">Manufacturer</label>
-                    <select id="team-manufacturer"></select>
+                    <select id="team-manufacturer" onchange="onTeamManufacturerChange()"></select>
                     <div class="field-hint" id="team-mfr-hint" style="font-size:0.72rem;color:var(--muted);margin-top:0.3rem"></div>
+                </div>
+                <div class="form-group" id="team-car-group">
+                    <label class="field-label">Gr.3 Car</label>
+                    <select id="team-car"></select>
+                    <div class="field-hint" style="font-size:0.72rem;color:var(--muted);margin-top:0.3rem">Every driver on the team runs this car.</div>
                 </div>
                 <div class="form-group">
                     <label class="field-label">Founded On</label>
@@ -3115,7 +3120,7 @@ let _shareStats   = { elo: null, tier: null, points: 0, wins: 0, podiums: 0, rac
 async function loadTeamCard(driver) {
     if (!driver.current_team_id) return;
     const { data: team } = await sb.from('teams')
-        .select('id, name, slug, bio, home_country, founded_on, leader_driver_id, banner_url, manufacturers(name, brand_color, logo_url, car_name)')
+        .select('id, name, slug, bio, home_country, founded_on, leader_driver_id, banner_url, car_id, manufacturer_id, manufacturers(name, brand_color, logo_url, car_name)')
         .eq('id', driver.current_team_id)
         .maybeSingle();
     if (!team) return;
@@ -3217,21 +3222,50 @@ async function loadTeamManufacturerPicker(team) {
     const hint = document.getElementById('team-mfr-hint');
     if (!sel) return;
 
-    const [{ data: mfrs }, { data: windowOpen }] = await Promise.all([
+    const [{ data: mfrs }, { data: cars }, { data: windowOpen }] = await Promise.all([
         sb.from('manufacturers').select('id,name').order('name'),
+        sb.from('manufacturer_cars').select('id,manufacturer_id,name,is_active').order('name'),
         sb.rpc('is_team_window_open'),
     ]);
     const open = windowOpen !== false;
+    _teamCars  = cars || [];
+    _teamCarId = team.car_id || null;
 
     sel.innerHTML = '<option value="">Not chosen yet</option>'
         + (mfrs || []).map(m => `<option value="${m.id}"${m.id === team.manufacturer_id ? ' selected' : ''}>${esc(m.name)}</option>`).join('');
     sel.disabled = !open;
 
+    renderTeamCarOptions();
+    const carSel = document.getElementById('team-car');
+    if (carSel) carSel.disabled = !open;
+
     if (hint) {
         hint.textContent = open
             ? 'Every driver on the team races this marque. Locked in once the new season starts.'
-            : 'Manufacturer changes are open between seasons. Ask an admin if you need to change it now.';
+            : 'Manufacturer and car changes are open between seasons. Ask an admin if you need to change either now.';
     }
+}
+
+let _teamCars = [];
+let _teamCarId = null;
+
+// A retired car still lists while the team is on it, so the panel says
+// what they are actually running.
+function renderTeamCarOptions() {
+    const mfrId = document.getElementById('team-manufacturer')?.value || '';
+    const sel   = document.getElementById('team-car');
+    const group = document.getElementById('team-car-group');
+    if (!sel || !group) return;
+    const list = _teamCars.filter(c => c.manufacturer_id === mfrId && (c.is_active || c.id === _teamCarId));
+    sel.innerHTML = '<option value="">Manufacturer default</option>'
+        + list.map(c => `<option value="${c.id}"${c.id === _teamCarId ? ' selected' : ''}>${esc(c.name)}${c.is_active ? '' : ' (retired)'}</option>`).join('');
+    group.style.display = list.length ? '' : 'none';
+}
+
+function onTeamManufacturerChange() {
+    // A car belongs to one marque, so changing marque starts it over.
+    _teamCarId = null;
+    renderTeamCarOptions();
 }
 
 async function saveTeamSettings() {
@@ -3245,8 +3279,10 @@ async function saveTeamSettings() {
     // left out entirely, so a save of the bio cannot carry a stale marque
     // into a refusal from the trigger.
     const mfrSel = document.getElementById('team-manufacturer');
+    const carSel = document.getElementById('team-car');
     const payload = { bio: bio || null, home_country: home, founded_on: founded };
     if (mfrSel && !mfrSel.disabled) payload.manufacturer_id = mfrSel.value || null;
+    if (carSel && !carSel.disabled) payload.car_id = carSel.value || null;
 
     const { error } = await sb.from('teams').update(payload).eq('id', _editableTeam.id);
     btn.disabled = false; btn.textContent = 'Save Team';

@@ -22,20 +22,23 @@
 window.GTEC_CARS = (function () {
     const carName   = new Map();   // car id      -> car name
     const teamCar   = new Map();   // team id     -> car id, this season
+    const teamOwn   = new Map();   // team id     -> car id the team runs now
     const driverCar = new Map();   // driver id   -> car id
     let pending = null;
 
     async function load(sb) {
         if (pending) return pending;
         pending = (async () => {
-            const [cars, seasons, solos] = await Promise.all([
+            const [cars, seasons, solos, teamNow] = await Promise.all([
                 sb.from('manufacturer_cars').select('id,name'),
                 sb.from('seasons').select('id,is_active,starts_on')
                     .order('starts_on', { ascending: false, nullsFirst: false }),
                 sb.from('drivers').select('id,car_id').not('car_id', 'is', null),
+                sb.from('teams').select('id,car_id').not('car_id', 'is', null),
             ]);
             (cars.data  || []).forEach(c => carName.set(c.id, c.name));
             (solos.data || []).forEach(d => driverCar.set(d.id, d.car_id));
+            (teamNow.data || []).forEach(t => teamOwn.set(t.id, t.car_id));
 
             const list   = seasons.data || [];
             const season = list.find(s => s.is_active) || list[0];
@@ -52,12 +55,20 @@ window.GTEC_CARS = (function () {
 
     const name = id => (id && carName.get(id)) || null;
 
+    // The team's own choice comes first, because the pages that call this
+    // print it beside the team's CURRENT marque. A team that changed
+    // marque in the off-season would otherwise be shown its new marque
+    // next to the car it ran under the old one. The season registration
+    // is the fallback, for a team that has never set one directly.
     function forTeam(teamId, nominated) {
-        return name(teamCar.get(teamId)) || nominated || null;
+        return name(teamOwn.get(teamId)) || name(teamCar.get(teamId)) || nominated || null;
     }
 
     function forDriver(driverId, teamId, nominated) {
-        if (teamId) return name(teamCar.get(teamId)) || nominated || null;
+        // A driver in a team runs the team's car, resolved exactly as
+        // forTeam does it, so a driver's page and their team's page can
+        // never disagree about what the team is in.
+        if (teamId) return forTeam(teamId, nominated);
         return name(driverCar.get(driverId)) || nominated || null;
     }
 

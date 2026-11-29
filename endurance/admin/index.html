@@ -1299,7 +1299,7 @@ async function loadCache() {
     const [mfr, ps, tm, dr, seas, cars] = await Promise.all([
         sb.from('manufacturers').select('id,name,slug,car_name').order('name'),
         sb.from('points_systems').select('id,name').order('name'),
-        sb.from('teams').select('id,name,slug,manufacturer_id,max_drivers').order('name'),
+        sb.from('teams').select('id,name,slug,manufacturer_id,car_id,max_drivers').order('name'),
         sb.from('drivers').select('id,display_name,slug,career_number,current_team_id').order('display_name'),
         sb.from('seasons').select('id,name,year').order('year', { ascending: false }),
         // A manufacturer's Gr.3 range, so the driver form can offer the
@@ -2479,7 +2479,9 @@ async function syncAllTeamsToSeason(seasonId) {
     const prefs = await teamCarPreferences(toSync.map(t => t.id));
     const rows = toSync.map(t => ({
         season_id: seasonId, team_id: t.id, manufacturer_id: t.manufacturer_id,
-        car_id: preferredCarFor(prefs, t.id, t.manufacturer_id),
+        // What the team is set to run now wins. The application's
+        // preference is only there for a team that has never chosen.
+        car_id: t.car_id || preferredCarFor(prefs, t.id, t.manufacturer_id),
     }));
     const withCar = rows.filter(r => r.car_id).length;
     const { error } = await sb.from('team_seasons').upsert(rows, { onConflict: 'team_id,season_id' });
@@ -2638,6 +2640,17 @@ async function clearTeamCarNumberDriver(teamId, teamName) {
     await renderTeams();
 }
 
+// The team form's car list follows its manufacturer, the same way the
+// driver form's does. Shared helpers, so the two cannot drift apart.
+function syncTeamCar() {
+    const mfrSel = document.getElementById('manufacturer_id');
+    const carSel = document.getElementById('team_car_id');
+    const hint   = document.getElementById('team-car-hint');
+    if (!mfrSel || !carSel) return;
+    carSel.innerHTML = driverCarOptions(mfrSel.value, carSel.value);
+    if (hint) hint.textContent = driverCarHint(false, mfrSel.value);
+}
+
 function teamForm(t = {}) {
     const mfrOpts = _manufacturers.map(m => ({ value: m.id, label: m.name + (m.car_name ? ' — ' + m.car_name : '') }));
     return `<form id="entity-form">
@@ -2654,7 +2667,17 @@ function teamForm(t = {}) {
         <div class="form-row">
             <div class="form-group">
                 <label>Manufacturer <span class="required">*</span></label>
-                ${selectHTML('manufacturer_id', mfrOpts, t.manufacturer_id || '')}
+                <select id="manufacturer_id" name="manufacturer_id" onchange="syncTeamCar()">
+                    <option value="">— Select —</option>
+                    ${mfrOpts.map(o => `<option value="${esc(o.value)}" ${o.value === t.manufacturer_id ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Car</label>
+                <select id="team_car_id" name="car_id">
+                    ${driverCarOptions(t.manufacturer_id, t.car_id)}
+                </select>
+                <div class="form-hint" id="team-car-hint">${driverCarHint(false, t.manufacturer_id)}</div>
                 <div class="form-hint">Current default — season lock set in Seasons.</div>
             </div>
             <div class="form-group">
@@ -2693,7 +2716,9 @@ async function saveTeam(id) {
     if (dupName) { toast(dupName, 'error'); return; }
     const dupSlug = checkTeamSlugUnique(d.slug, id);
     if (dupSlug) { toast(dupSlug, 'error'); return; }
-    const payload = { name: d.name, slug: d.slug, manufacturer_id: d.manufacturer_id || null, home_country: d.home_country, founded_on: d.founded_on, bio: d.bio };
+    const payload = { name: d.name, slug: d.slug, manufacturer_id: d.manufacturer_id || null,
+        car_id: d.car_id || null,
+        home_country: d.home_country, founded_on: d.founded_on, bio: d.bio };
     const { error } = id
         ? await sb.from('teams').update(payload).eq('id', id)
         : await sb.from('teams').insert(payload);
@@ -4068,7 +4093,7 @@ async function registerAllSeasonTeams(eventId, eventName, seasonId) {
         sb.from('entries').select('id, team_id, car_number').eq('event_id', eventId),
         sb.from('drivers').select('id, display_name, career_number, current_manufacturer_id, car_id, manufacturers(name,car_name), manufacturer_cars(name)').is('current_team_id', null).not('user_id', 'is', null),
         sb.from('entry_drivers').select('driver_id, entry_id, entries!inner(event_id)').eq('entries.event_id', eventId),
-        sb.from('drivers').select('current_team_id, teams!current_team_id(id, name, manufacturer_id, manufacturers(name))').not('current_team_id', 'is', null),
+        sb.from('drivers').select('current_team_id, teams!current_team_id(id, name, manufacturer_id, car_id, manufacturers(name), manufacturer_cars(name))').not('current_team_id', 'is', null),
         sb.from('driver_event_absences').select('driver_id').eq('event_id', eventId),
     ]);
 
@@ -4092,6 +4117,8 @@ async function registerAllSeasonTeams(eventId, eventName, seasonId) {
             team_id: team.id,
             manufacturer_id: team.manufacturer_id,
             manufacturer_name: team.manufacturers?.name,
+            car_id: team.car_id || null,
+            car_name: team.manufacturer_cars?.name || null,
         });
     });
 
@@ -4101,7 +4128,7 @@ async function registerAllSeasonTeams(eventId, eventName, seasonId) {
             team_id: o.team_id,
             season_id: seasonId,
             manufacturer_id: o.manufacturer_id,
-            car_id: preferredCarFor(orphanPrefs, o.team_id, o.manufacturer_id),
+            car_id: o.car_id || preferredCarFor(orphanPrefs, o.team_id, o.manufacturer_id),
         }));
         const { error: tsErr } = await sb.from('team_seasons').upsert(tsRows, { onConflict: 'team_id,season_id' });
         if (tsErr) { toast(`Auto-register team_seasons failed: ${tsErr.message}`, 'error'); return; }
@@ -4109,13 +4136,17 @@ async function registerAllSeasonTeams(eventId, eventName, seasonId) {
         orphans.forEach(o => seasonRegisteredTeamIds.add(o.team_id));
         // Append to the ts list so they get entries below.
         orphans.forEach(o => {
-            const carId = preferredCarFor(orphanPrefs, o.team_id, o.manufacturer_id);
+            // The same precedence the registration above used, so the
+            // entry it creates names the car the registration recorded.
+            const pref  = preferredCarFor(orphanPrefs, o.team_id, o.manufacturer_id);
+            const carId = o.car_id || pref;
+            const carNm = o.car_id ? o.car_name : orphanPrefs.get(o.team_id)?.carName;
             (ts || []).push({
                 team_id: o.team_id,
                 manufacturer_id: o.manufacturer_id,
                 manufacturers: { name: o.manufacturer_name },
                 car_id: carId,
-                manufacturer_cars: carId ? { name: orphanPrefs.get(o.team_id)?.carName } : null,
+                manufacturer_cars: carId && carNm ? { name: carNm } : null,
             });
         });
     }
