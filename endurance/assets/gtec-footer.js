@@ -65,6 +65,12 @@
             <span class="gtec-footer-dot">·</span>
             A <a href="/" title="SparksTheory">SparksTheory</a> Championship
             <span class="gtec-footer-dot">·</span>
+            <!-- The crew are named on the homepage rather than on a page of
+                 their own: the nav is already full, and a fifteenth link
+                 would push every page's hamburger breakpoint up to reach
+                 something people read once. -->
+            <a href="/endurance/#crew" title="The people who run GTEC">Crew</a>
+            <span class="gtec-footer-dot">·</span>
             © ${year}
         </div>
     `;

@@ -917,6 +917,10 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
             Rules &amp; Info
         </button>
+        <button class="nav-link" data-section="credits">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><polyline points="17 11 19 13 23 9"/></svg>
+            Credits
+        </button>
 
         <div class="nav-section">System</div>
         <button class="nav-link" data-section="guide">
@@ -1273,6 +1277,7 @@ async function navigate(section, pushHash = true) {
         case 'news':         await renderNews(); break;
         case 'media':        await renderMedia(); break;
         case 'pages':        await renderPages(); break;
+        case 'credits':      await renderCredits(); break;
         case 'admins':       await renderAdmins(); break;
         case 'messages':     await renderMessages(); break;
         case 'stewards':     await renderStewards(); break;
@@ -1576,8 +1581,143 @@ function openAddModal(section) {
         events:        () => openEventModal(),
         news:          () => openNewsModal(),
         media:         () => openMediaModal(),
+        credits:       () => openCreditModal(),
     };
     map[section]?.();
+}
+
+/* ============================================================
+   Site credits — the people who run GTEC, as shown on the homepage.
+
+   A curated list rather than a view of user_roles: the people worth
+   naming are not the same set as the people who can log in, and
+   publishing the second as if it were the first both misses the
+   volunteers and advertises who holds the keys.
+
+   Ask somebody before adding them. Being named as a steward invites
+   direct messages when a decision goes against a driver, and that is
+   theirs to agree to.
+   ============================================================ */
+async function renderCredits() {
+    const { data, error } = await sb.from('site_credits')
+        .select('*').order('sort_order').order('display_name');
+    if (error) { toast(error.message, 'error'); return; }
+
+    const rows = !data.length
+        ? `<tr><td colspan="6"><div class="empty-state">Nobody credited yet. Add the people who run the league.</div></td></tr>`
+        : data.map(c => `
+            <tr${c.is_visible ? '' : ' style="opacity:0.5"'}>
+                <td class="td-muted">${c.sort_order}</td>
+                <td><strong>${esc(c.display_name)}</strong></td>
+                <td>${esc(c.role_title)}</td>
+                <td class="td-muted">${c.driver_slug
+                    ? `<a href="/endurance/drivers/?slug=${encodeURIComponent(c.driver_slug)}" target="_blank" rel="noopener">${esc(c.driver_slug)}</a>`
+                    : '—'}</td>
+                <td>${c.is_visible
+                    ? '<span class="badge badge-green">Shown</span>'
+                    : '<span class="badge badge-muted">Hidden</span>'}</td>
+                <td><div class="row-actions">
+                    <button class="btn-icon" onclick="editCredit('${c.id}')">Edit</button>
+                    <button class="btn-icon danger" onclick="deleteCredit('${c.id}','${esc(c.display_name)}')">Delete</button>
+                </div></td>
+            </tr>`).join('');
+
+    document.getElementById('content').innerHTML = `
+        <div class="table-wrap">
+            <div class="table-toolbar">
+                <input class="table-search" type="search" placeholder="Search credits…" oninput="filterTable(this,'credits-table')">
+                ${exportBtn("exportTableCsv('credits-table','credits')")}
+            </div>
+            <table id="credits-table"><thead><tr>
+                <th style="width:60px">Order</th><th>Name</th><th>Role</th>
+                <th>Driver profile</th><th>On the site</th><th></th>
+            </tr></thead><tbody>${rows}</tbody></table>
+            <div style="padding:1rem 1.1rem;border-top:1px solid var(--border);font-size:0.82rem;color:var(--muted)">
+                Shown on the GTEC homepage, lowest order number first. Hide somebody
+                rather than deleting them if they are only stepping back for a season.
+                Please ask before naming anyone publicly.
+            </div>
+        </div>`;
+}
+
+function creditForm(c = {}) {
+    return `<form id="entity-form">
+        <div class="form-row">
+            <div class="form-group">
+                <label>Name <span class="required">*</span></label>
+                <input type="text" name="display_name" value="${esc(c.display_name)}" placeholder="SparksTheory" required>
+                <div class="form-hint">What they are known as in the league, not a legal name</div>
+            </div>
+            <div class="form-group">
+                <label>Role <span class="required">*</span></label>
+                <input type="text" name="role_title" value="${esc(c.role_title)}" placeholder="Race Director" required>
+                <div class="form-hint">Steward, Commentator, Graphics, whatever fits</div>
+            </div>
+        </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label>Driver profile slug</label>
+                <input type="text" name="driver_slug" value="${esc(c.driver_slug)}" placeholder="sparkstheory">
+                <div class="form-hint">Optional. Links their name to their driver page</div>
+            </div>
+            <div class="form-group">
+                <label>Order</label>
+                <input type="number" name="sort_order" value="${c.sort_order ?? 100}" step="10">
+                <div class="form-hint">Lowest first. Leave gaps so you can slot people in</div>
+            </div>
+        </div>
+        <div class="form-group">
+            <label>Note</label>
+            <input type="text" name="note" value="${esc(c.note)}" placeholder="Optional, one line">
+        </div>
+        <div class="form-group">
+            <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer">
+                <input type="checkbox" name="is_visible" ${c.id && !c.is_visible ? '' : 'checked'}>
+                Show on the site
+            </label>
+        </div>
+    </form>`;
+}
+
+function openCreditModal(c = {}) {
+    openModal(c.id ? 'Edit Credit' : 'Add Credit', creditForm(c), `
+        <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-primary" onclick="saveCredit('${c.id || ''}')">Save</button>
+    `);
+}
+
+async function editCredit(id) {
+    const { data, error } = await sb.from('site_credits').select('*').eq('id', id).single();
+    if (error) { toast(error.message, 'error'); return; }
+    openCreditModal(data);
+}
+
+async function saveCredit(id) {
+    const d = getFormData('entity-form');
+    if (!d.display_name || !d.role_title) { toast('Name and role are required.', 'error'); return; }
+    const payload = {
+        display_name: d.display_name.trim(),
+        role_title:   d.role_title.trim(),
+        driver_slug:  d.driver_slug ? d.driver_slug.trim() : null,
+        note:         d.note ? d.note.trim() : null,
+        sort_order:   parseInt(d.sort_order, 10) || 100,
+        is_visible:   !!d.is_visible,
+    };
+    const { error } = id
+        ? await sb.from('site_credits').update(payload).eq('id', id)
+        : await sb.from('site_credits').insert(payload);
+    if (error) { toast(error.message, 'error'); return; }
+    toast(id ? 'Credit updated.' : 'Credit added.', 'success');
+    closeModal();
+    await renderCredits();
+}
+
+async function deleteCredit(id, name) {
+    if (!confirm(`Remove ${name} from the credits? If they are only stepping back for a season, hide them instead so the entry is kept.`)) return;
+    const { error } = await sb.from('site_credits').delete().eq('id', id);
+    if (error) { toast(error.message, 'error'); return; }
+    toast('Credit removed.', 'success');
+    await renderCredits();
 }
 
 function openManufacturerModal(m = {}) {

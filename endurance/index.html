@@ -560,6 +560,53 @@
             list-style: none;
             padding: 0;
         }
+
+        /* The crew. Cards rather than a list, because most entries are
+           two short lines and a list of those reads as a thin column of
+           orphans. auto-fill keeps the last row from stretching when
+           the count is not a multiple of the columns. */
+        .crew-list {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+            gap: 0.75rem;
+            margin-top: 2rem;
+            list-style: none;
+            padding: 0;
+        }
+        .crew-member {
+            padding: 1.1rem 1.25rem;
+            background: var(--bg-1);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            min-width: 0;
+        }
+        .crew-role {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.55rem;
+            font-weight: 700;
+            letter-spacing: 0.26em;
+            text-transform: uppercase;
+            color: var(--gold);
+            margin-bottom: 0.4rem;
+        }
+        .crew-name {
+            font-family: 'Anton', sans-serif;
+            font-size: 1.15rem;
+            letter-spacing: 0.03em;
+            text-transform: uppercase;
+            line-height: 1.1;
+            color: var(--text);
+            text-decoration: none;
+            display: block;
+            overflow-wrap: anywhere;
+        }
+        a.crew-name:hover { color: var(--gold); }
+        .crew-note {
+            font-size: 0.8rem;
+            color: var(--muted);
+            margin-top: 0.3rem;
+            line-height: 1.5;
+        }
         .round {
             display: grid;
             grid-template-columns: 80px 1fr auto;
@@ -1082,6 +1129,23 @@
     </div>
 </section>
 
+<!-- Who runs it. Hidden until the list loads, because an empty "the
+     people behind GTEC" heading is worse than no heading at all. The
+     names come from site_credits, which an admin curates; nothing here
+     is derived from who holds a login. -->
+<section class="gtec-section" id="crew" hidden>
+    <div class="gtec-wrap">
+        <div class="gtec-eyebrow reveal">Behind the Championship</div>
+        <h2 class="gtec-h2 reveal reveal-delay-1">Run by people who race.</h2>
+        <p class="gtec-section-lead reveal reveal-delay-2">
+            GTEC is put on by volunteers: stewarding every split, cutting the
+            highlights and keeping the numbers straight, on top of their own
+            racing.
+        </p>
+        <ul class="crew-list" id="crew-list"></ul>
+    </div>
+</section>
+
 <section class="cta-section">
     <div class="gtec-eyebrow">Applications Open</div>
     <h2 class="gtec-h2">Be on the grid.</h2>
@@ -1159,6 +1223,58 @@
             if (data.session) { if (portal) portal.style.display = ''; }
             else              { if (signin) signin.style.display = ''; }
         });
+
+        /* The people who run GTEC.
+
+           The section starts hidden and is only revealed once there is
+           something to put in it, so an empty heading never ships. The
+           table's own policy hides anyone marked not visible, so this
+           does not filter: whatever comes back is what is meant to be
+           seen. A failure here leaves the section hidden rather than
+           breaking the page. */
+        (async function () {
+            const sec = document.getElementById('crew');
+            const list = document.getElementById('crew-list');
+            if (!sec || !list) return;
+            let rows = [];
+            try {
+                const { data, error } = await sb.from('site_credits')
+                    .select('display_name, role_title, driver_slug, note')
+                    .order('sort_order').order('display_name');
+                if (error) throw error;
+                rows = data || [];
+            } catch (e) { return; }
+            if (!rows.length) return;
+
+            const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g,
+                c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+            list.innerHTML = rows.map(c => {
+                const name = esc(c.display_name);
+                // Linked only when they actually have a driver page, so
+                // nobody gets a link that goes nowhere.
+                const who = c.driver_slug
+                    ? `<a class="crew-name" href="/endurance/drivers/?slug=${encodeURIComponent(c.driver_slug)}">${name}</a>`
+                    : `<span class="crew-name">${name}</span>`;
+                return `<li class="crew-member">
+                    <div class="crew-role">${esc(c.role_title)}</div>
+                    ${who}
+                    ${c.note ? `<div class="crew-note">${esc(c.note)}</div>` : ''}
+                </li>`;
+            }).join('');
+            sec.hidden = false;
+
+            // Arriving from the footer's Crew link. The browser tried to
+            // jump to #crew while this section was still hidden and so
+            // did nothing; now that it exists, go there.
+            if (location.hash === '#crew') {
+                sec.scrollIntoView({
+                    behavior: matchMedia('(prefers-reduced-motion: reduce)').matches
+                        ? 'auto' : 'smooth',
+                    block: 'start',
+                });
+            }
+        })();
 
         // Dynamic countdown: targets whichever event in the active season
         // hasn't started yet, so it keeps counting down round to round all
