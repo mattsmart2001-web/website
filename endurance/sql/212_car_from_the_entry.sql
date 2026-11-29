@@ -17,6 +17,20 @@
 -- simply reads one more column from it. live_lap_summary had no entry
 -- to read, so it gains the same join and one more GROUP BY term.
 --
+--
+-- Season 1 is deliberately untouched, and checking showed why that
+-- needed care. 313 of the 722 entries on record carry a car_model that
+-- is only the manufacturer's name, "Porsche" or "Ferrari", because
+-- they were generated before manufacturers had a car recorded against
+-- them and the code fell back to the name. 140 of those are Porsches.
+-- Preferring the entry blindly would have replaced "911 GT3 R (992)
+-- '22" with "Porsche" right across last season's lap log.
+--
+-- So an entry's car is only believed when it actually names a car. A
+-- car_model equal to the manufacturer's own name, or the placeholder
+-- TBC, means nothing was ever recorded, and the manufacturer's
+-- nominated car is used exactly as it is today. No historical row is
+-- rewritten to achieve that.
 -- Both still fall back to the manufacturer's nominated car and then to
 -- its name, so a round generated before any of this reads exactly as
 -- it did before.
@@ -127,7 +141,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
         -- actually being driven. Falls back to the manufacturer's
         -- nominated car, then its name, so a round generated before any
         -- of this reads exactly as it did.
-        COALESCE(en.car_model, m.car_name, m.name)
+        COALESCE(NULLIF(NULLIF(btrim(en.car_model), btrim(m.name)), 'TBC'),
+                 m.car_name, m.name)
     FROM   pos r
     JOIN   events  e     ON e.id = r.event_id
     JOIN   drivers d     ON d.id = r.driver_id
@@ -194,7 +209,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
            -- Same source as the live board, and for the same reason:
            -- the entry knows which Gr.3 car was chosen, the
            -- manufacturer only knows its nominated one.
-           COALESCE(en.car_model, mf.car_name, mf.name)
+           COALESCE(NULLIF(NULLIF(btrim(en.car_model), btrim(mf.name)), 'TBC'),
+                    mf.car_name, mf.name)
       FROM mine m
       JOIN drivers d ON d.id = m.driver_id
       LEFT JOIN teams t ON t.id = d.current_team_id
