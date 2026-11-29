@@ -1555,11 +1555,41 @@ async function renderManufacturers() {
             <div class="table-toolbar">
                 <input class="table-search" type="search" placeholder="Search manufacturers…" oninput="filterTable(this,'mfr-table')">
                 ${exportBtn("exportTableCsv('mfr-table','manufacturers')")}
+                ${exportBtn("exportCarsCsv()", 'Export Cars')}
             </div>
             <table id="mfr-table"><thead><tr>
                 <th style="width:60px">Logo</th><th>Name</th><th>Cars</th><th>Slug</th><th>Country</th><th>Brand Colour</th><th></th>
             </tr></thead><tbody>${rows}</tbody></table>
         </div>`;
+}
+
+// The manufacturers export puts a marque's whole range in one cell,
+// which is right for reading a row but awkward to work with. This is the
+// same information one row per car, which is what you want for sorting,
+// counting or sending someone the list.
+async function exportCarsCsv() {
+    const [{ data: mfrs, error: mErr }, { data: cars, error: cErr }] = await Promise.all([
+        sb.from('manufacturers').select('id,name,car_name').order('name'),
+        sb.from('manufacturer_cars').select('manufacturer_id,name,is_active,sort_order').order('name'),
+    ]);
+    if (mErr || cErr) { toast((mErr || cErr).message, 'error'); return; }
+
+    const byId = new Map((mfrs || []).map(m => [m.id, m]));
+    const rows = (cars || [])
+        .map(c => ({ c, m: byId.get(c.manufacturer_id) }))
+        .filter(r => r.m)
+        .sort((a, b) => a.m.name.localeCompare(b.m.name) || a.c.name.localeCompare(b.c.name))
+        .map(({ c, m }) => [
+            m.name,
+            c.name,
+            c.is_active ? 'Yes' : 'Retired',
+            // Which one a team or driver gets when they have not chosen.
+            (m.car_name || '').trim() === c.name.trim() ? 'Yes' : '',
+            String(c.sort_order ?? ''),
+        ]);
+
+    downloadCsv('manufacturer-cars',
+        ['Manufacturer', 'Car', 'In picker', 'Manufacturer default', 'Order'], rows);
 }
 
 function mfrForm(m = {}) {
