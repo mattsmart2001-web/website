@@ -1973,6 +1973,7 @@ async function renderSeasons() {
                     <button class="btn-icon" onclick="viewSeasonTeams('${s.id}','${esc(s.name)}')">Teams</button>
                     <button class="btn-icon" onclick="openPreSeasonModal('${s.id}','${esc(s.name)}')">Pre-Season</button>
                     <button class="btn-icon" onclick="exportSeasonPodiumCsv('${s.id}','${esc(s.name)}')" title="Top three drivers and top three teams with their drivers, for the awards">Podium CSV</button>
+                    <button class="btn-icon" onclick="exportSeasonDnsCsv('${s.id}','${esc(s.name)}')" title="Every driver this season, with how many rounds they were entered for and never started">DNS CSV</button>
                     <button class="btn-icon" onclick="makeChampionsCard(this,'${s.id}','${esc(s.name)}')" title="A shareable PNG of this season's drivers' and teams' champions">Champions PNG</button>
                     <button class="btn-icon" onclick="makePodiumCard(this,'${s.id}','${esc(s.name)}')" title="A shareable PNG of the final standings: top three drivers and top three teams">Standings PNG</button>
                     <button class="btn-icon" onclick="generateSeasonCards('${s.id}','${esc(s.name)}',${s.year})" title="Lock a Trading Card snapshot for every driver who raced this season">Cards</button>
@@ -2317,6 +2318,76 @@ async function teamCarPreferences(teamIds) {
 function preferredCarFor(prefs, teamId, manufacturerId) {
     const p = prefs.get(teamId);
     return (p && p.mfrId && p.mfrId === manufacturerId) ? p.carId : null;
+}
+
+// PostgREST caps a response at 1000 rows and says nothing about it, so
+// anything that can outgrow that is read a page at a time. result_drivers
+// is already past it.
+async function fetchAllRows(table, build, pageSize = 1000) {
+    const out = [];
+    for (let from = 0; ; from += pageSize) {
+        const { data, error } = await build(sb.from(table)).range(from, from + pageSize - 1);
+        if (error) throw new Error(error.message);
+        const rows = data || [];
+        out.push(...rows);
+        if (rows.length < pageSize) return out;
+        if (out.length >= 200000) return out;   // a runaway guard, never reached in practice
+    }
+}
+
+// Who did not make the grid, and how often. One row per driver for the
+// season: how many rounds they were entered for, how many they started,
+// and how many they never appeared for.
+//
+// Scoped by filtering through the embedded event rather than collecting
+// result ids and passing them back in. Season one alone has 722 of them,
+// which makes a URL long enough for PostgREST to refuse outright.
+async function exportSeasonDnsCsv(seasonId, seasonName) {
+    let rows, drivers;
+    try {
+        [rows, drivers] = await Promise.all([
+            fetchAllRows('result_drivers', q => q
+                .select('driver_id,status,results!inner(events!inner(season_id))')
+                .eq('results.events.season_id', seasonId)),
+            fetchAllRows('driver_standings', q => q
+                .select('driver_id,driver_name,career_number,team_name,manufacturer_name')
+                .eq('season_id', seasonId)),
+        ]);
+    } catch (e) { toast(e.message, 'error'); return; }
+
+    if (!rows.length) { toast('No results recorded for that season yet.', 'error'); return; }
+
+    const info = new Map(drivers.map(d => [d.driver_id, d]));
+    const tally = new Map();
+    rows.forEach(r => {
+        const t = tally.get(r.driver_id)
+            || tally.set(r.driver_id, { entered: 0, dns: 0 }).get(r.driver_id);
+        t.entered += 1;
+        if (r.status === 'dns') t.dns += 1;
+    });
+
+    // Worst first, because that is the list you are actually after. A
+    // driver with no name in the standings still appears, by id, rather
+    // than being quietly dropped.
+    const out = [...tally.entries()]
+        .map(([id, t]) => {
+            const d = info.get(id) || {};
+            return {
+                name: d.driver_name || '(unknown driver)',
+                num:  d.career_number != null ? '#' + d.career_number : '',
+                team: d.team_name || 'Free agent',
+                mfr:  d.manufacturer_name || '',
+                entered: t.entered, started: t.entered - t.dns, dns: t.dns,
+            };
+        })
+        .sort((a, b) => (b.dns - a.dns) || (b.entered - a.entered) || a.name.localeCompare(b.name))
+        .map(d => [d.name, d.num, d.team, d.mfr, String(d.entered), String(d.started), String(d.dns),
+                   d.entered ? Math.round((d.dns / d.entered) * 100) + '%' : '']);
+
+    const slug = (seasonName || 'season').toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').replace(/^gtec-/, '');
+    downloadCsv(slug + '-dns-by-driver',
+        ['Driver', 'Number', 'Team', 'Manufacturer', 'Rounds entered', 'Started', 'DNS', 'DNS rate'], out);
 }
 
 // The season's podium, drivers and teams, for the write-up and the
