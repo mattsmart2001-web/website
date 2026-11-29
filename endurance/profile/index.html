@@ -1056,24 +1056,27 @@
     <div class="portal-panel" id="panel-account" role="tabpanel" aria-labelledby="tab-account" tabindex="0" hidden>
 
     <!-- Edit profile -->
-    <!-- A free agent picks any Gr.3 car their manufacturer makes, and only
-         between seasons. Drivers in a team never see this: the team picks
-         the car its drivers run, and it shows on the team card above. -->
+    <!-- A free agent chooses who they race for and which of that marque's
+         Gr.3 cars they run, and only between seasons. Drivers in a team
+         never see this: the team decides both, and the team card above
+         already says what they are. -->
     <div class="card" id="card-my-car" style="display:none">
-        <div class="card-title">Your Car</div>
+        <div class="card-title">Manufacturer &amp; Car</div>
         <div class="form-grid">
             <div class="form-group">
                 <label class="field-label">Manufacturer</label>
-                <input type="text" id="my-car-mfr" disabled>
+                <select id="my-mfr-select" onchange="onMyManufacturerChange()"></select>
             </div>
             <div class="form-group">
                 <label class="field-label">Gr.3 Car</label>
                 <select id="my-car-select"></select>
-                <div class="field-hint" id="my-car-hint" style="font-size:0.72rem;color:var(--muted);margin-top:0.3rem"></div>
+            </div>
+            <div class="form-group full">
+                <div class="field-hint" id="my-car-hint" style="font-size:0.72rem;color:var(--muted)"></div>
             </div>
         </div>
         <div style="margin-top:1.5rem">
-            <button class="btn-save" id="btn-save-car" onclick="saveMyCar()">Save Car</button>
+            <button class="btn-save" id="btn-save-car" onclick="saveMyCar()">Save Changes</button>
         </div>
     </div>
 
@@ -1930,51 +1933,75 @@ async function revokeLiveTimingCode() {
 }
 
 
-// A free agent's own car. Open only between seasons, the same window
-// that governs team moves: once a season is active the grid is set and
-// an admin makes any change. Enforced in the database by 214, so this is
-// the courtesy of not offering something that would be refused.
-async function loadMyCar(driver) {
-    if (driver.current_team_id || !driver.current_manufacturer_id) return;
+// A free agent's own marque and car. Open only between seasons, the
+// same window that governs team moves: once a season is active the grid
+// is set and an admin makes any change. Enforced in the database by
+// 215, so this is the courtesy of not offering what would be refused.
+let _myCars = [];        // every manufacturer's Gr.3 cars
+let _myCarId = null;     // what they are on now, so a retired car still lists
 
-    const [{ data: cars }, { data: windowOpen }] = await Promise.all([
-        sb.from('manufacturer_cars').select('id,name,is_active')
-            .eq('manufacturer_id', driver.current_manufacturer_id).order('name'),
+async function loadMyCar(driver) {
+    if (driver.current_team_id) return;
+
+    const [{ data: mfrs }, { data: cars }, { data: windowOpen }] = await Promise.all([
+        sb.from('manufacturers').select('id,name,car_name').order('name'),
+        sb.from('manufacturer_cars').select('id,manufacturer_id,name,is_active').order('name'),
         sb.rpc('is_team_window_open'),
     ]);
+    if (!(mfrs || []).length) return;
 
-    // A retired car still shows while they are on it, so the card says
-    // what they are actually in.
-    const list = (cars || []).filter(c => c.is_active || c.id === driver.car_id);
-    if (!list.length) return;   // nothing listed for this marque yet
+    _myCars  = cars || [];
+    _myCarId = driver.car_id || null;
+    const open = windowOpen !== false;
 
-    const open    = windowOpen !== false;
-    const mfrName = driver.manufacturers?.name || 'your manufacturer';
-    const standard = driver.manufacturers?.car_name;
+    const mfrSel = document.getElementById('my-mfr-select');
+    mfrSel.innerHTML = '<option value="">Not chosen yet</option>'
+        + mfrs.map(m => `<option value="${m.id}"${m.id === driver.current_manufacturer_id ? ' selected' : ''}>${esc(m.name)}</option>`).join('');
+    mfrSel.disabled = !open;
 
-    document.getElementById('my-car-mfr').value = driver.manufacturers?.name || '';
-
-    const sel = document.getElementById('my-car-select');
-    sel.innerHTML = `<option value="">Manufacturer default${standard ? ' · ' + esc(standard) : ''}</option>`
-        + list.map(c => `<option value="${c.id}"${c.id === driver.car_id ? ' selected' : ''}>${esc(c.name)}${c.is_active ? '' : ' (retired)'}</option>`).join('');
-    sel.disabled = !open;
-
+    renderMyCarOptions();
+    document.getElementById('my-car-select').disabled = !open;
     document.getElementById('btn-save-car').style.display = open ? '' : 'none';
     document.getElementById('my-car-hint').textContent = open
-        ? `Any Gr.3 car ${mfrName} makes. Locked in once the new season starts.`
-        : 'Car changes are open between seasons. Ask an admin if you need to change it now.';
+        ? 'Choose who you race for and which of their Gr.3 cars you run. Locked in once the new season starts.'
+        : 'Manufacturer and car changes are open between seasons. Ask an admin if you need to change either now.';
 
     document.getElementById('card-my-car').style.display = '';
 }
 
+// A retired car still lists while they are on it, so the card says what
+// they are actually in rather than quietly dropping to the default.
+function renderMyCarOptions() {
+    const mfrId = document.getElementById('my-mfr-select').value;
+    const sel   = document.getElementById('my-car-select');
+    const list  = _myCars.filter(c => c.manufacturer_id === mfrId && (c.is_active || c.id === _myCarId));
+
+    sel.innerHTML = '<option value="">Manufacturer default</option>'
+        + list.map(c => `<option value="${c.id}"${c.id === _myCarId ? ' selected' : ''}>${esc(c.name)}${c.is_active ? '' : ' (retired)'}</option>`).join('');
+    // Nothing to choose between is not a choice, so the field steps aside.
+    sel.parentElement.style.display = list.length ? '' : 'none';
+}
+
+function onMyManufacturerChange() {
+    // A car belongs to one marque, so changing marque starts the car over.
+    _myCarId = null;
+    renderMyCarOptions();
+}
+
 async function saveMyCar() {
     const btn = document.getElementById('btn-save-car');
+    const mfrId = document.getElementById('my-mfr-select').value || null;
+    if (!mfrId) { toast('Choose a manufacturer first.', 'error'); return; }
+
     btn.disabled = true; btn.textContent = 'Saving…';
     const carId = document.getElementById('my-car-select').value || null;
-    const { error } = await sb.from('drivers').update({ car_id: carId }).eq('id', driverId);
-    btn.disabled = false; btn.textContent = 'Save Car';
+    const { error } = await sb.from('drivers')
+        .update({ current_manufacturer_id: mfrId, car_id: carId }).eq('id', driverId);
+    btn.disabled = false; btn.textContent = 'Save Changes';
     if (error) { toast(error.message, 'error'); return; }
-    toast(carId ? 'Car saved.' : 'Back to the manufacturer default.', 'success');
+
+    _myCarId = carId;
+    toast('Saved.', 'success');
 }
 
 async function saveHardware() {
