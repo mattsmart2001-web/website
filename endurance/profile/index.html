@@ -1454,6 +1454,7 @@
 <script src="/endurance/assets/gtec-badges.js?v=24"></script>
 <script src="/endurance/assets/gtec-share-card.js?v=5"></script>
 <script src="/endurance/assets/gtec-crest.js"></script>
+<script src="/endurance/assets/gtec-cars.js"></script>
 <!-- The analysis behind the coaching tab. The same file the lap coach on
      the main site uses, loaded rather than copied, so the two can never
      give a driver different advice about the same lap. -->
@@ -2888,9 +2889,11 @@ async function init() {
     // Team and car belong together, so they sit in a nested group: the pair
     // wraps to the next line as a unit rather than the car being orphaned
     // under the team, and only splits when even one line cannot hold it.
+    await GTEC_CARS.load(sb);
+    const myCar = GTEC_CARS.forDriver(driver.id, driver.current_team_id, driver.manufacturers?.car_name);
     const affiliation = [
         driver.teams?.name   ? { text: `${driver.teams.name}${isTeamLeader ? ' <span class="pill-leader-inline">★ Leader</span>' : ''}`, raw: true } : null,
-        driver.manufacturers?.name ? { text: driver.manufacturers.name + (driver.manufacturers.car_name ? ' — ' + driver.manufacturers.car_name : '') } : null,
+        driver.manufacturers?.name ? { text: driver.manufacturers.name + (myCar ? ' — ' + myCar : '') } : null,
     ].filter(Boolean);
 
     document.getElementById('profile-tags').innerHTML =
@@ -3028,6 +3031,8 @@ async function loadTeamCard(driver) {
     if (isLeader) document.getElementById('team-leader-pill').style.display = '';
 
     const mfr = team.manufacturers || null;
+    await GTEC_CARS.load(sb);
+    const teamCar = GTEC_CARS.forTeam(team.id, mfr?.car_name);
     const country = team.home_country ? `${flag(team.home_country)} ${team.home_country}` : '—';
     const founded = team.founded_on ? team.founded_on.slice(0, 4) : '—';
 
@@ -3047,7 +3052,7 @@ async function loadTeamCard(driver) {
             </div>
             <div class="team-info-item">
                 <div class="ti-label">Manufacturer</div>
-                <div class="ti-value">${mfr?.name ? esc(mfr.name) + (mfr.car_name ? ' — ' + esc(mfr.car_name) : '') : '—'}</div>
+                <div class="ti-value">${mfr?.name ? esc(mfr.name) + (teamCar ? ' — ' + esc(teamCar) : '') : '—'}</div>
             </div>
             <div class="team-info-item">
                 <div class="ti-label">Home</div>

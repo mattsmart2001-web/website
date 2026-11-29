@@ -329,6 +329,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script src="../assets/gtec-config.js"></script>
 <script src="../assets/gtec-crest.js"></script>
+<script src="/endurance/assets/gtec-cars.js"></script>
 <script>
 'use strict';
 const { createClient } = window.supabase;
@@ -374,6 +375,9 @@ async function showListing() {
         sb.from('seasons').select('id').eq('is_active', true).limit(1),
         sb.from('team_standings').select('team_id, season_id, points'),
         sb.from('drivers').select('id, display_name, slug, career_number, photo_url, current_team_id').not('current_team_id', 'is', null).order('display_name'),
+        // A team's car is its own choice from its manufacturer's Gr.3 range,
+        // so it is read per team rather than off the marque.
+        GTEC_CARS.load(sb),
     ]);
 
     if (error) { app.innerHTML = `<div class="loading">${esc(error.message)}</div>`; return; }
@@ -393,6 +397,7 @@ async function showListing() {
 
     const cards = (data || []).map(t => {
         const mfr = t.manufacturers;
+        const car = GTEC_CARS.forTeam(t.id, mfr?.car_name);
         const teamDrivers = driversByTeam[t.id] || [];
         const dCount = teamDrivers.length;
         const search = [
@@ -420,7 +425,7 @@ async function showListing() {
         <div class="team-card" data-search="${esc(search)}" data-name="${esc(t.name)}" data-points="${pts}" data-mfr="${esc(mfr?.name || '')}" onclick="location.href='/endurance/teams/?slug=${esc(t.slug)}'" style="${mfr?.brand_color ? `border-top-color:${esc(mfr.brand_color)}` : ''}">
             ${t.banner_url ? `<img class="team-card-banner" src="${esc(t.banner_url)}" alt="">` : ''}
             ${mfr?.logo_url ? `<img class="team-card-logo-bg" src="${esc(mfr.logo_url)}" alt="" aria-hidden="true">` : ''}
-            ${mfr ? `<div class="team-card-mfr">${mfrBadge(mfr.logo_url, mfr.brand_color, mfr.name)}${esc(mfr.name)}${mfr.car_name ? '<span style="color:var(--muted);font-size:0.8em"> — ' + esc(mfr.car_name) + '</span>' : ''}</div>` : ''}
+            ${mfr ? `<div class="team-card-mfr">${mfrBadge(mfr.logo_url, mfr.brand_color, mfr.name)}${esc(mfr.name)}${car ? '<span style="color:var(--muted);font-size:0.8em"> — ' + esc(car) + '</span>' : ''}</div>` : ''}
             <div class="team-card-name-row">
                 <span class="crest-slot team-card-crest" data-crest-name="${esc(t.name)}" data-crest-size="34" aria-hidden="true"></span>
                 <div class="team-card-name">${esc(t.name)}</div>
@@ -637,11 +642,13 @@ async function showProfile() {
     }, { points: 0, wins: 0, podiums: 0, poles: 0, races: 0 });
 
     // Tags
+    await GTEC_CARS.load(sb);
     const tags = [];
     if (team.manufacturers?.name) {
         const mfr = team.manufacturers;
         const badge = mfrBadge(mfr.logo_url, mfr.brand_color, mfr.name);
-        tags.push(`${badge}${esc(mfr.name)}${mfr.car_name ? '<span style="color:var(--muted);font-size:0.8em"> — ' + esc(mfr.car_name) + '</span>' : ''}`);
+        const car = GTEC_CARS.forTeam(team.id, mfr.car_name);
+        tags.push(`${badge}${esc(mfr.name)}${car ? '<span style="color:var(--muted);font-size:0.8em"> — ' + esc(car) + '</span>' : ''}`);
     }
     if (team.home_country) tags.push(`${flag(team.home_country)} ${esc(team.home_country)}`);
     if (team.founded_on)   tags.push(`Est. ${esc(team.founded_on.slice(0,4))}`);

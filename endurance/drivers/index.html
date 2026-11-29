@@ -963,6 +963,7 @@
 <script src="/endurance/assets/gtec-badges.js?v=24"></script>
 <script src="/endurance/assets/gtec-share-card.js?v=5"></script>
 <script src="/endurance/assets/gtec-crest.js"></script>
+<script src="/endurance/assets/gtec-cars.js"></script>
 <script src="/endurance/assets/gtec-trading-card.js"></script>
 <script>
 'use strict';
@@ -1860,6 +1861,7 @@ async function showProfile() {
     }, { points: 0, wins: 0, podiums: 0, poles: 0, fl: 0, races: 0 });
 
     // Tags
+    await GTEC_CARS.load(sb);
     const tags = [];
     if (driver.nationality) tags.push(`${flag(driver.nationality)} ${esc(driver.nationality)}`);
     if (driver.psn_id)      tags.push(`PSN: ${esc(driver.psn_id)}`);
@@ -1876,7 +1878,9 @@ async function showProfile() {
     }
     if (driver.manufacturers?.name && !driver.teams?.name) {
         const mfr = driver.manufacturers;
-        tags.push(`${esc(mfr.name)}${mfr.car_name ? '<span style="color:var(--muted);font-size:0.8em"> — ' + esc(mfr.car_name) + '</span>' : ''}`);
+        // A solo driver picks their own Gr.3 car from the marque's range.
+        const car = GTEC_CARS.forDriver(driver.id, driver.current_team_id, mfr.car_name);
+        tags.push(`${esc(mfr.name)}${car ? '<span style="color:var(--muted);font-size:0.8em"> — ' + esc(car) + '</span>' : ''}`);
     }
     if (driver.joined_at) tags.push(`Since ${esc(driver.joined_at.slice(0,4))}`);
     if (driver.willing_host) tags.push('<span style="color:#ffd166">🎛️</span> Lobby Host');
