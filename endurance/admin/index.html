@@ -1773,6 +1773,20 @@ async function setTeamSeasonCar(teamSeasonId, carId, seasonId, seasonName) {
     toast(carId ? 'Car set.' : 'Back to the manufacturer default.', 'success');
 }
 
+// The Cars modal sits over the manufacturers table, so a car added,
+// retired or deleted leaves that table's Cars column stale behind it.
+// Redraw it so closing the modal shows the truth instead of needing a
+// page refresh, keeping whatever is typed in the search box. The modal
+// lives outside #content, so redrawing underneath it is safe.
+async function refreshMfrTableBehind() {
+    if (!document.getElementById('mfr-table')) return;
+    const term = document.querySelector('#content .table-search')?.value || '';
+    await renderManufacturers();
+    if (!term) return;
+    const box = document.querySelector('#content .table-search');
+    if (box) { box.value = term; filterTable(box, 'mfr-table'); }
+}
+
 async function openMfrCarsModal(mfrId, mfrName) {
     openModal(`${mfrName} · Gr.3 Cars`,
         '<div id="mfr-cars-body"><div class="loading-state">Loading…</div></div>',
@@ -1832,6 +1846,7 @@ async function addMfrCar(mfrId, mfrName) {
     }
     toast('Car added.', 'success');
     await renderMfrCars(mfrId, mfrName);
+    await refreshMfrTableBehind();
 }
 
 async function toggleMfrCar(id, makeActive, mfrId, mfrName) {
@@ -1839,6 +1854,7 @@ async function toggleMfrCar(id, makeActive, mfrId, mfrName) {
         .update({ is_active: makeActive }).eq('id', id);
     if (error) { toast(error.message, 'error'); return; }
     await renderMfrCars(mfrId, mfrName);
+    await refreshMfrTableBehind();
 }
 
 async function deleteMfrCar(id, name, mfrId, mfrName) {
@@ -1847,6 +1863,7 @@ async function deleteMfrCar(id, name, mfrId, mfrName) {
     if (error) { toast(error.message, 'error'); return; }
     toast('Car deleted.', 'success');
     await renderMfrCars(mfrId, mfrName);
+    await refreshMfrTableBehind();
 }
 
 function openManufacturerModal(m = {}) {
