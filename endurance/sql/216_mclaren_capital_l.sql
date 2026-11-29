@@ -1,6 +1,13 @@
 -- ============================================================
 -- 216 McLaren, with the capital L
 --
+-- SUPERSEDED BY 217, AND NOT RUN. Every season one round is locked,
+-- and the trigger from 68 refuses any write to an entry on a locked
+-- event, so the UPDATE below raised and took the rename down with it.
+-- 217 makes 212's comparison case insensitive instead, which lets the
+-- marque be renamed with the entries left exactly as they are. Kept
+-- for the record of why the obvious route does not work.
+--
 -- The manufacturer is stored as "Mclaren", so that is what the site,
 -- the standings and the timing board have been showing.
 --
