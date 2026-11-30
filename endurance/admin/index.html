@@ -3555,10 +3555,15 @@ async function renderEvents() {
     const lockBadgeFor = e => e.is_locked
         ? `<span class="badge" style="background:rgba(248,113,113,0.15);color:#fca5a5;border:1px solid rgba(248,113,113,0.35);margin-left:0.35rem">🔒 Locked</span>`
         : '';
-    const actionsFor = e => `
+    // A feature that sits with a sprint has no qualifying: its grid is
+    // the reversed sprint result. Migration 222 already set the feature
+    // points table's pole point to 0 for the same reason, so this just
+    // takes away the button that should never be pressed. A round with
+    // one race, which is every round of season one, keeps it.
+    const actionsFor = (e, paired) => `
                     <button class="btn-icon" onclick="viewEventEntries('${e.id}','${esc(e.name)}','${e.season_id}')">Entries</button>
                     <button class="btn-icon" onclick="viewEventLobbies('${e.id}','${esc(e.name)}','${e.season_id}')">Splits</button>
-                    <button class="btn-icon" onclick="viewEventQualifying('${e.id}','${esc(e.name)}')">Qualifying</button>
+                    ${paired && e.kind !== 'sprint' ? '' : `<button class="btn-icon" onclick="viewEventQualifying('${e.id}','${esc(e.name)}')">Qualifying</button>`}
                     <button class="btn-icon" onclick="viewEventResults('${e.id}','${esc(e.name)}')">Results</button>
                     <button class="btn-icon" onclick="viewEventPenalties('${e.id}','${esc(e.name)}')">Penalties</button>
                     <button class="btn-icon" onclick="viewEventSteward('${e.id}','${esc(e.name)}')">Steward</button>
@@ -3614,7 +3619,7 @@ async function renderEvents() {
                         <div class="round-race-kind">${kind}</div>
                         <div class="round-race-when">${formatDatetime(e.starts_at)} · ${len}</div>
                         ${evtStatusBadge(e.status)}${lockBadgeFor(e)}
-                        <div class="row-actions">${actionsFor(e)}</div>
+                        <div class="row-actions">${actionsFor(e, true)}</div>
                     </div>`;
             }).join('');
 
