@@ -657,7 +657,13 @@ async function load() {
     // ?season= takes the id or just enough of the name to tell them
     // apart, so a draft can be opened with ?season=two rather than a uuid.
     const asked = new URLSearchParams(location.search).get('season');
-    const key = v => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    // The seasons are named with a digit ("Season 2"), but the word is
+    // the obvious thing to type, so both are folded to the digit first.
+    const WORD_NUM = { one:'1', two:'2', three:'3', four:'4', five:'5',
+                       six:'6', seven:'7', eight:'8', nine:'9', ten:'10' };
+    const key = v => String(v || '').toLowerCase()
+        .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten)\b/g, w => WORD_NUM[w])
+        .replace(/[^a-z0-9]/g, '');
     const isPublic = s => s.is_active || raced.has(s.id);
     const publicSeasons = (seasons || []).filter(isPublic);
     const askedSeason = () => {
