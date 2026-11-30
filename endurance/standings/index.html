@@ -1981,7 +1981,10 @@ async function load() {
             .select('driver_id, points_awarded, finish_position, status, results!inner(event_id, entries(team_id), events!inner(season_id, starts_at))'),
         // Remaining rounds — feeds Live Battles' "still catchable" ceiling,
         // same Split-1-forever assumption as Season Stakes on the profile pages.
-        sb.from('events').select('id', { count: 'exact', head: true })
+        // Rounds, not races. From season two a round holds a sprint and a
+        // feature, so counting events here would have said twenty rounds
+        // left in a ten round season and doubled the catchable ceiling.
+        sb.from('events').select('round')
             .eq('season_id', season.id).in('status', ['scheduled', 'in_progress']),
         // Each driver's own manufacturer (their profile lock) — the source
         // for showing a manufacturer on solo drivers, who have no team.
@@ -1993,16 +1996,35 @@ async function load() {
             .in('penalty_type', ['points_deduction', 'points_bonus'])
             .eq('events.season_id', season.id),
         // Events for this season (for the Championship Battle chart's round axis).
-        sb.from('events').select('id, round, name, starts_at').eq('season_id', season.id).order('round'),
+        sb.from('events').select('id, round, name, kind, points_system_id, starts_at').eq('season_id', season.id).order('round'),
         // The signed-in user's own driver, if any — powers the "Compare me" preset.
         sb.auth.getUser(),
     ]);
 
-    _remaining = remainingRes.count || 0;
+    _remaining = new Set((remainingRes.data || []).map(r => r.round)).size;
     const ps = season.points_systems;
     if (ps && _remaining) {
         const maxPos = Math.max(0, ...(ps.points || []).map(p => Number(p.points) || 0));
-        _ceiling = _remaining * (maxPos + Number(ps.pole_points || 0) + Number(ps.fastest_lap_points || 0));
+        let perRound = maxPos + Number(ps.pole_points || 0) + Number(ps.fastest_lap_points || 0);
+
+        /* A round that holds a sprint is worth the sprint on top, and the
+           sprint scores off its own table. Without this the ceiling is too
+           low and the page would call a title race over while it was still
+           mathematically alive, which is a worse way to be wrong than
+           leaving it open a round too long. */
+        const sprintPsIds = [...new Set((seasonEvents.data || [])
+            .filter(e => e.kind === 'sprint' && e.points_system_id)
+            .map(e => e.points_system_id))];
+        if (sprintPsIds.length) {
+            const { data: sprintPs } = await sb.from('points_systems')
+                .select('id, points, pole_points, fastest_lap_points')
+                .in('id', sprintPsIds);
+            const sprintBest = Math.max(0, ...(sprintPs || []).map(x =>
+                Math.max(0, ...(x.points || []).map(pp => Number(pp.points) || 0))
+                + Number(x.pole_points || 0) + Number(x.fastest_lap_points || 0)));
+            perRound += sprintBest;
+        }
+        _ceiling = _remaining * perRound;
     } else {
         _ceiling = null;
     }
@@ -2182,7 +2204,7 @@ async function load() {
 // Built entirely client-side from data already loaded: per-event points
 // (net of that event's deductions, so cumulative ends at the standings
 // total) over the season's completed rounds.
-let _btEvents = [];          // [{id, round, name}] every round in the season, in order
+let _btEvents = [];          // [{ids:[eventId], round, name}] every round in the season, in order
 let _btLastIdx = -1;         // index of the last completed round in _btEvents
 let _btPts    = {};          // driver_id -> cumulative points (null for rounds not yet raced)
 let _btDrivers = [];         // [{id, name, slug, pos, total}] ranked, for search/presets
@@ -2223,15 +2245,30 @@ async function buildBattle(perEvent, deds, seasonEvents, myUser) {
 
     // Full season on the axis (every round), so R1..Rn always show and the
     // lines simply grow to the right as rounds are completed.
-    _btEvents = (seasonEvents || []).map(e => ({ id: e.id, round: e.round, name: e.name }));
-    _btLastIdx = _btEvents.reduce((m, e, i) => scored.has(e.id) ? i : m, -1);
+    /* One point per round, not per race. From season two a round holds a
+       sprint and a feature, which would otherwise put R1 on the axis twice
+       and split a round's points across two steps. A round's points are
+       both races added together, which is what the championship is. */
+    const roundsById = new Map();
+    _btEvents = [];
+    (seasonEvents || []).forEach(e => {
+        let g = roundsById.get(e.round);
+        if (!g) { g = { round: e.round, name: e.name, ids: [] }; roundsById.set(e.round, g); _btEvents.push(g); }
+        g.ids.push(e.id);
+        // The feature names the round; the sprint is not the headline.
+        if (e.kind !== 'sprint') g.name = e.name;
+    });
+    _btLastIdx = _btEvents.reduce((m, e, i) => e.ids.some(id => scored.has(id)) ? i : m, -1);
     if (_btLastIdx < 0 || !_btEvents.length) { document.getElementById('battle').style.display = 'none'; return; }
 
     const cumulative = (id, grossMap, dedMap) => {
         let running = 0;
         return _btEvents.map(e => {
-            if (!scored.has(e.id)) return null;   // round not raced yet → no point
-            running += (grossMap[id]?.[e.id] || 0) - (dedMap[id]?.[e.id] || 0);
+            if (!e.ids.some(x => scored.has(x))) return null;   // round not raced yet → no point
+            e.ids.forEach(x => {
+                if (!scored.has(x)) return;
+                running += (grossMap[id]?.[x] || 0) - (dedMap[id]?.[x] || 0);
+            });
             return running;
         });
     };
@@ -2299,7 +2336,9 @@ async function buildBattle(perEvent, deds, seasonEvents, myUser) {
 // the same round axis as the points chart.
 async function buildEloBattle() {
     _btEloPts = {}; _btElo = []; _btEloSeed = {};
-    const evIds = _btEvents.map(e => e.id);
+    // Every race in every round. Only features are rated, since 225, but
+    // asking for all of them keeps this honest if that ever changes.
+    const evIds = _btEvents.flatMap(e => e.ids);
     if (!evIds.length) return;
     let rows = [];
     try {
@@ -2312,12 +2351,14 @@ async function buildEloBattle() {
     // driver_id -> { event_id -> rating_after }, plus the set of rounds that
     // have been rated at all, so lines stop at the last completed round rather
     // than carrying flat into rounds that haven't happened yet.
-    const evIndex = {}; _btEvents.forEach((e, i) => { evIndex[e.id] = i; });
-    const byDrv = {}, ratedEv = new Set(), seedIdx = {};
+    // Keyed by round index rather than event id, so a round that holds two
+    // races lands on one point of the axis.
+    const evIndex = {}; _btEvents.forEach((e, i) => { e.ids.forEach(id => { evIndex[id] = i; }); });
+    const byDrv = {}, ratedIdx = new Set(), seedIdx = {};
     rows.forEach(r => {
         const i = evIndex[r.event_id]; if (i == null) return;
-        (byDrv[r.driver_id] = byDrv[r.driver_id] || {})[r.event_id] = Number(r.rating_after);
-        ratedEv.add(r.event_id);
+        (byDrv[r.driver_id] = byDrv[r.driver_id] || {})[i] = Number(r.rating_after);
+        ratedIdx.add(i);
         // Seed = the DR/SR-based rating the driver carried INTO their first
         // rated round (rating_before of their earliest event), so ELO momentum
         // can measure from where they actually started, not from round 1's result.
@@ -2327,7 +2368,7 @@ async function buildEloBattle() {
         }
     });
     let lastRatedIdx = -1;
-    _btEvents.forEach((e, i) => { if (ratedEv.has(e.id)) lastRatedIdx = i; });
+    _btEvents.forEach((e, i) => { if (ratedIdx.has(i)) lastRatedIdx = i; });
 
     // Carry each rating forward across rounds the driver skipped; leave null
     // before their first rated round (line starts at their debut) and after the
@@ -2335,7 +2376,7 @@ async function buildEloBattle() {
     Object.keys(byDrv).forEach(id => {
         let cur = null;
         _btEloPts[id] = _btEvents.map((e, i) => {
-            if (byDrv[id][e.id] != null) cur = byDrv[id][e.id];
+            if (byDrv[id][i] != null) cur = byDrv[id][i];
             return i <= lastRatedIdx ? cur : null;   // null until debut, then last-known, null past the final rated round
         });
     });
