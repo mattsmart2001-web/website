@@ -317,17 +317,6 @@
         /* Season heading inside the list. A rule rather than a card, so
            it reads as a divider between groups and never as another
            round you could click. */
-        .results-season {
-            display: flex; align-items: baseline; gap: 0.75rem;
-            margin: 1.5rem 0 0.25rem; padding-bottom: 0.55rem;
-            border-bottom: 1px solid var(--border);
-        }
-        .results-season:first-child { margin-top: 0; }
-        .results-season-name {
-            font-family: 'Anton', sans-serif; font-size: 1.15rem;
-            letter-spacing: 0.04em; text-transform: uppercase;
-            margin: 0; color: var(--text);
-        }
         .results-season-count {
             font-family: 'Orbitron', sans-serif; font-size: 0.55rem;
             letter-spacing: 0.22em; text-transform: uppercase; color: var(--muted);
@@ -344,6 +333,13 @@
            matching .pts-deduct elsewhere on the page. */
         .results-item-grid { font-variant-numeric: tabular-nums; white-space: nowrap; color: #f87171; font-weight: 600; }
         .results-item-arrow { color: var(--muted); }
+
+        /* Same control as the standings page, so switching season feels
+           the same wherever you do it. */
+        .season-pick { margin-top: 0.9rem; display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+        .season-pick label { font-family: 'Orbitron', sans-serif; font-size: 0.55rem; font-weight: 700; letter-spacing: 0.3em; text-transform: uppercase; color: var(--muted); }
+        .season-pick select { background: var(--bg-1); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 0.45rem 0.7rem; font-family: inherit; font-size: 0.85rem; }
+        .results-season-count { font-family: 'Orbitron', sans-serif; font-size: 0.6rem; letter-spacing: 0.22em; text-transform: uppercase; color: var(--muted); }
 
         /* A round holding two races: stated once, then a line per race. */
         .results-round { background: var(--bg-1); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
@@ -462,7 +458,7 @@ slug ? loadResults(slug) : loadIndex();
 // ── Index: list all completed events ─────────────────────────
 async function loadIndex() {
     const { data: events, error } = await sb.from('events')
-        .select('id, name, slug, circuit_name, circuit_country, starts_at, status, round, kind, seasons(name, year)')
+        .select('id, name, slug, circuit_name, circuit_country, starts_at, status, round, kind, seasons(name, year, is_active)')
         .neq('status', 'cancelled')
         .order('starts_at', { ascending: false });
 
@@ -565,48 +561,82 @@ async function loadIndex() {
         return out;
     };
 
-    /* Grouped under a heading per season.
+    /* One season at a time, behind a picker, the same control the
+       standings page uses.
 
-       One flat list was fine while there was one season. With two it
-       reads 1, 8, 7, 6 … 1, because round numbers restart, and the only
-       thing separating a Season 2 opener from a Season 1 opener was the
-       season name in grey at the end of the meta line. Headings make
-       that structural instead, and the season name comes out of the row
-       since the heading above it now says so.
+       It began as one flat list, which read 1, 8, 7, 6 ... 1 once there
+       were two seasons, because round numbers restart. Season headings
+       fixed the ordering but the page still grew by a whole season every
+       year, and season two is ten rounds rather than eight. A picker
+       keeps it to one season and matches how people already switch
+       seasons on the standings.
 
-       Grouped rather than filtered behind a picker: people scan results
-       across seasons, and a picker hides the older ones behind a click.
-       The query is already ordered newest first and seasons do not
-       interleave in time, so walking the list in order produces the
-       groups without sorting anything again. */
-    const groups = [];
+       There is no draft-season leak to guard against here the way there
+       is on the calendar and the standings: this list only holds events
+       that are completed or already have results, so a season nobody has
+       raced has nothing to show and never reaches the picker.
+
+       The query is ordered newest first and seasons do not interleave in
+       time, so walking the list in order produces the seasons in order
+       without sorting anything again. */
+    _resSeasons = [];
+    const bySeason = new Map();
     for (const e of visible) {
         const name = e.seasons?.name || 'Other rounds';
-        const last = groups[groups.length - 1];
-        if (last && last.name === name) last.rows.push(e);
-        else groups.push({ name, rows: [e] });
+        let g = bySeason.get(name);
+        if (!g) { g = { name, rows: [] }; bySeason.set(name, g); _resSeasons.push(g); }
+        g.rows.push(e);
     }
-    // One season is not a grouping, so it gets no heading.
-    const items = groups.length < 2
-        ? byRound(visible).map(roundBlock).join('')
-        : groups.map(g => {
-            const rounds = byRound(g.rows);
-            return `
-            <div class="results-season">
-                <h2 class="results-season-name">${esc(g.name)}</h2>
-                <span class="results-season-count">${rounds.length} round${rounds.length === 1 ? '' : 's'}</span>
-            </div>
-            ${rounds.map(roundBlock).join('')}`;
-        }).join('');
+    /* Which season to open on. The live one, if it has raced at all,
+       otherwise the most recent that has. The list is already newest
+       first, so the fallback is simply the first group, but the active
+       season is named explicitly rather than inferred from dates: the
+       day season two starts it should be the one on screen, and that
+       should not depend on its first race being later than season one's
+       last. A season the visitor has already picked this visit wins over
+       both, so switching season does not undo itself. */
+    if (!_resSeasonName || !bySeason.has(_resSeasonName)) {
+        const live = visible.find(e => e.seasons?.is_active)?.seasons?.name;
+        _resSeasonName = (live && bySeason.has(live)) ? live : _resSeasons[0].name;
+    }
+
+    _resRender = () => {
+        const g = bySeason.get(_resSeasonName) || _resSeasons[0];
+        const rounds = byRound(g.rows);
+        const listEl = document.getElementById('results-list');
+        const countEl = document.getElementById('results-count');
+        if (listEl) listEl.innerHTML = rounds.map(roundBlock).join('');
+        if (countEl) countEl.textContent = `${rounds.length} round${rounds.length === 1 ? '' : 's'}`;
+    };
+
+    // One season is not a choice, so the control stays out of the way.
+    const pickHTML = _resSeasons.length < 2 ? '' : `
+        <div class="season-pick">
+            <label for="pick-season">Season</label>
+            <select id="pick-season" onchange="pickResultsSeason(this.value)">
+                ${_resSeasons.map(g => `<option value="${esc(g.name)}" ${g.name === _resSeasonName ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}
+            </select>
+            <span class="results-season-count" id="results-count"></span>
+        </div>`;
 
     app.innerHTML = `
     <div class="page-wrap">
         <div style="margin-bottom:2rem">
             <div style="font-family:'Orbitron',sans-serif;font-size:0.55rem;letter-spacing:0.4em;text-transform:uppercase;color:var(--gold);margin-bottom:0.6rem">Season Results</div>
             <div style="font-family:'Anton',sans-serif;font-size:clamp(2rem,5vw,3rem);letter-spacing:0.04em;text-transform:uppercase">Results</div>
+            ${pickHTML}
         </div>
-        <div class="results-list">${items}</div>
+        <div class="results-list" id="results-list"></div>
     </div>`;
+    _resRender();
+}
+
+let _resSeasons = [], _resSeasonName = null, _resRender = null;
+
+function pickResultsSeason(name) {
+    if (!name || name === _resSeasonName) return;
+    _resSeasonName = name;
+    if (_resRender) _resRender();
 }
 
 // ── Single event results ──────────────────────────────────────
