@@ -3522,7 +3522,9 @@ async function renderEvents() {
                 : '';
             return `
             <tr>
-                <td><strong>R${e.round}</strong> <span class="td-muted" style="font-size:0.78rem">${esc(e.seasons?.name || '')}</span></td>
+                <td><strong>R${e.round}</strong>
+                    <span class="badge ${e.kind === 'sprint' ? 'badge-gold' : 'badge-muted'}" style="margin-left:0.35rem">${e.kind === 'sprint' ? 'Sprint' : 'Feature'}</span>
+                    <div class="td-muted" style="font-size:0.74rem">${esc(e.seasons?.name || '')}</div></td>
                 <td><strong>${esc(e.name)}</strong>${lockBadge}</td>
                 <td class="td-muted">${esc(e.circuit_name)}${e.circuit_country ? ` (${esc(e.circuit_country)})` : ''}</td>
                 <td class="td-muted" style="font-size:0.78rem">${formatDatetime(e.starts_at)}</td>
@@ -3552,6 +3554,7 @@ async function renderEvents() {
                     ${(_seasons || []).map(s => `<option value="${s.id}" ${s.id === _eventSeasonId ? 'selected' : ''}>${esc(s.name)}${s.is_active ? ' · active' : ''}</option>`).join('')}
                 </select>
                 <input class="table-search" type="search" placeholder="Search events…" oninput="filterTable(this,'events-table')">
+                <button class="btn-export" onclick="openRoundModal()">+ Add Round</button>
                 ${exportBtn("exportTableCsv('events-table','events')")}
             </div>
             <table id="events-table"><thead><tr>
@@ -3585,6 +3588,14 @@ function autoFillEndsAt() {
     if (!isNaN(ms)) endsEl.value = toDatetimeLocal(new Date(ms).toISOString());
 }
 
+// The one-make spec only means anything on a sprint, so it stays out of
+// the way on a feature rather than sitting there empty.
+function onEventKindChange() {
+    const kind = document.getElementById('ev-kind')?.value;
+    const spec = document.getElementById('ev-spec');
+    if (spec) spec.style.display = kind === 'sprint' ? '' : 'none';
+}
+
 function eventForm(e = {}) {
     const statusOpts = [
         { value: 'scheduled', label: 'Scheduled' },
@@ -3602,6 +3613,62 @@ function eventForm(e = {}) {
             <div class="form-group">
                 <label>Round <span class="required">*</span></label>
                 <input type="number" name="round" value="${e.round || ''}" placeholder="1" required min="1" max="99">
+            </div>
+        </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label>Race <span class="required">*</span></label>
+                <select id="ev-kind" name="kind" onchange="onEventKindChange()">
+                    <option value="feature" ${(e.kind || 'feature') === 'feature' ? 'selected' : ''}>Feature</option>
+                    <option value="sprint" ${e.kind === 'sprint' ? 'selected' : ''}>Sprint</option>
+                </select>
+                <div class="form-hint">A round is one of each, sharing a round number.</div>
+            </div>
+            <div class="form-group">
+                <label>Points Table</label>
+                ${selectHTML('points_system_id', _pointsSystems.map(x => ({ value: x.id, label: x.name })), e.points_system_id || '', '— Use the season\'s —')}
+                <div class="form-hint">A sprint wants the sprint table. Leave blank on a feature.</div>
+            </div>
+        </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label>Lap Limit</label>
+                <input type="number" name="lap_limit" value="${e.lap_limit || ''}" placeholder="blank = timed race" min="1" max="999">
+                <div class="form-hint">Ends on laps instead of the clock. Duration is still used for the schedule.</div>
+            </div>
+            <div class="form-group"></div>
+        </div>
+        <div id="ev-spec" style="display:${e.kind === 'sprint' ? '' : 'none'}">
+            <div style="margin-top:0.5rem;padding-top:0.75rem;border-top:1px solid var(--border)">
+                <div style="font-size:0.72rem;font-weight:600;letter-spacing:0.15em;color:var(--gold);text-transform:uppercase;margin-bottom:0.65rem">One-Make Spec</div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Spec Car</label>
+                    <input type="text" name="spec_car" value="${esc(e.spec_car)}" placeholder="exactly as GT7 names it">
+                    <div class="form-hint">Must be buyable in Brand Central.</div>
+                </div>
+                <div class="form-group">
+                    <label>Tyres</label>
+                    <input type="text" name="spec_tyres" value="${esc(e.spec_tyres)}" placeholder="e.g. Sports Hard">
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Max Power (BHP)</label>
+                    <input type="number" name="spec_max_power" value="${e.spec_max_power || ''}" min="1" max="2000">
+                </div>
+                <div class="form-group">
+                    <label>Min Weight (kg)</label>
+                    <input type="number" name="spec_min_weight" value="${e.spec_min_weight || ''}" min="1" max="5000">
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Max PP</label>
+                    <input type="number" name="spec_max_pp" value="${e.spec_max_pp || ''}" step="0.01" min="1" max="1200">
+                </div>
+                <div class="form-group"></div>
             </div>
         </div>
         <div class="form-row">
@@ -3866,6 +3933,132 @@ function eventForm(e = {}) {
     </form>`;
 }
 
+// A round is two races, so entering it twice by hand is twice the work
+// and twice the chance of a mismatched circuit or date. This asks for
+// what the pair shares, then writes both.
+function openRoundModal() {
+    const seasOpts = _seasons.map(s => ({ value: s.id, label: `${s.year} \u2014 ${s.name}` }));
+    const sprintPs = (_pointsSystems.find(x => /sprint/i.test(x.name)) || {}).id || '';
+    openModal('Add Round (sprint + feature)', `<form id="entity-form">
+        <div class="form-row">
+            <div class="form-group">
+                <label>Season <span class="required">*</span></label>
+                ${selectHTML('season_id', seasOpts, '')}
+            </div>
+            <div class="form-group">
+                <label>Round <span class="required">*</span></label>
+                <input type="number" name="round" placeholder="1" required min="1" max="99">
+            </div>
+        </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label>Circuit <span class="required">*</span></label>
+                <input type="text" name="circuit_name" placeholder="Spa" required>
+            </div>
+            <div class="form-group">
+                <label>Country</label>
+                <input type="text" name="circuit_country" placeholder="BE" maxlength="2">
+            </div>
+        </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label>Circuit Length (km)</label>
+                <input type="number" name="circuit_length_km" step="0.001" placeholder="7.004">
+            </div>
+            <div class="form-group">
+                <label>Sprint Starts <span class="required">*</span></label>
+                <input type="datetime-local" name="starts_at" required>
+            </div>
+        </div>
+        <div style="margin-top:0.75rem;padding-top:0.75rem;border-top:1px solid var(--border)">
+            <div style="font-size:0.72rem;font-weight:600;letter-spacing:0.15em;color:var(--gold);text-transform:uppercase;margin-bottom:0.65rem">The two races</div>
+        </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label>Sprint Length (hours) <span class="required">*</span></label>
+                <input type="number" name="sprint_hours" step="0.1" value="0.5" required min="0.1">
+            </div>
+            <div class="form-group">
+                <label>Sprint Lap Limit</label>
+                <input type="number" name="sprint_laps" placeholder="blank = timed" min="1" max="999">
+                <div class="form-hint">Set this at the long circuits. Length is still used for the schedule.</div>
+            </div>
+        </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label>Gap Between Races (minutes)</label>
+                <input type="number" name="gap_minutes" value="30" min="0" max="600">
+            </div>
+            <div class="form-group">
+                <label>Feature Length (hours) <span class="required">*</span></label>
+                <input type="number" name="feature_hours" step="0.1" value="4" required min="0.1">
+            </div>
+        </div>
+        <input type="hidden" name="sprint_points_system_id" value="${sprintPs}">
+        <div class="form-hint" style="margin-top:0.85rem">The sprint gets the sprint points table. Open it afterwards to add the spec car and its limits.</div>
+    </form>`, `
+        <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-primary" onclick="saveRound()">Create Both Races</button>
+    `);
+}
+
+async function saveRound() {
+    const d = getFormData('entity-form');
+    if (!d.season_id || !d.round || !d.circuit_name || !d.starts_at || !d.sprint_hours || !d.feature_hours) {
+        toast('Fill in all required fields.', 'error'); return;
+    }
+    const round = parseInt(d.round);
+    const sprintH = parseFloat(d.sprint_hours);
+    const featureH = parseFloat(d.feature_hours);
+    const gap = d.gap_minutes ? parseInt(d.gap_minutes) : 0;
+
+    // Accents are folded rather than dropped, so Nurburgring does not come
+    // out as "nrburgring" and Citroen keeps its letters.
+    const slugify = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase().trim()
+        .replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+    const base = `r${round}-${slugify(d.circuit_name)}`;
+
+    // The feature lines up behind the sprint, so the schedule is right
+    // without anyone working out two start times by hand.
+    const sprintStart  = new Date(d.starts_at);
+    const sprintEnd    = new Date(sprintStart.getTime() + sprintH * 3600000);
+    const featureStart = new Date(sprintEnd.getTime() + gap * 60000);
+    const featureEnd   = new Date(featureStart.getTime() + featureH * 3600000);
+
+    const shared = {
+        season_id: d.season_id,
+        round,
+        circuit_name: d.circuit_name,
+        circuit_country: d.circuit_country || null,
+        circuit_length_km: d.circuit_length_km ? parseFloat(d.circuit_length_km) : null,
+        status: 'scheduled',
+    };
+
+    const rows = [
+        { ...shared, kind: 'sprint',
+          name: `Round ${round} ${d.circuit_name} \u2014 Sprint`,
+          slug: `${base}-sprint`,
+          duration_hours: sprintH,
+          lap_limit: d.sprint_laps ? parseInt(d.sprint_laps) : null,
+          points_system_id: d.sprint_points_system_id || null,
+          starts_at: sprintStart.toISOString(), ends_at: sprintEnd.toISOString() },
+        { ...shared, kind: 'feature',
+          name: `Round ${round} ${d.circuit_name}`,
+          slug: base,
+          duration_hours: featureH,
+          lap_limit: null,
+          points_system_id: null,
+          starts_at: featureStart.toISOString(), ends_at: featureEnd.toISOString() },
+    ];
+
+    const { error } = await sb.from('events').insert(rows);
+    if (error) { toast(error.message, 'error'); return; }
+    toast(`Round ${round} created: sprint and feature.`, 'success');
+    closeModal();
+    await renderEvents();
+}
+
 function openEventModal(e = {}) {
     openModal(e.id ? 'Edit Event' : 'Add Event', eventForm(e), `
         <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
@@ -3898,6 +4091,16 @@ async function saveEvent(id) {
         starts_at: d.starts_at,
         ends_at: d.ends_at,
         status: d.status || 'scheduled',
+        kind: d.kind || 'feature',
+        points_system_id: d.points_system_id || null,
+        lap_limit: d.lap_limit ? parseInt(d.lap_limit) : null,
+        // The spec belongs to a sprint. Cleared on a feature so a race
+        // switched from one to the other does not keep a stale car.
+        spec_car:        d.kind === 'sprint' ? (d.spec_car || null) : null,
+        spec_tyres:      d.kind === 'sprint' ? (d.spec_tyres || null) : null,
+        spec_max_power:  d.kind === 'sprint' && d.spec_max_power  ? parseInt(d.spec_max_power)    : null,
+        spec_min_weight: d.kind === 'sprint' && d.spec_min_weight ? parseInt(d.spec_min_weight)   : null,
+        spec_max_pp:     d.kind === 'sprint' && d.spec_max_pp     ? parseFloat(d.spec_max_pp)     : null,
         replay_url: d.replay_url || null,
         notes: d.notes || null,
         tyre_wear:          d.tyre_wear || null,
