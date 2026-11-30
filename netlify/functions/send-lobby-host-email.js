@@ -62,6 +62,10 @@ function buildRaceSettingsTable(rs) {
         // are what the host has to set the lobby to before anything else.
         rs.spec_car        && ['Spec Car',         rs.spec_car],
         rs.spec_tyres      && ['Spec Tyres',       rs.spec_tyres],
+        // The host builds this grid by hand: the sprint result is not in
+        // the system yet on the night, so the site cannot hand them an
+        // order and they work off the classification screen.
+        rs.reverse_grid    && ['Starting Grid',    'Reverse of the sprint result. Sprint winner starts last. Set by hand.'],
         rs.weather         && ['Weather',          rs.weather],
         rs.time_of_day     && ['Time of Day',      rs.time_of_day],
         rs.tyre_wear       && ['Tyre Wear',        rs.tyre_wear],

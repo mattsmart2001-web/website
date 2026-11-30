@@ -5779,12 +5779,28 @@ async function clearAllLobbies(eventId, eventName, seasonId) {
 // Shared race-settings payload shape sent to send-lobby-host-email —
 // used by the single Set Host action, the bulk Notify Drivers host email,
 // and the Test Host Email button.
+// Does this event's round also hold a sprint? Read off the events list,
+// which is how every caller got here. Unknown means no, so a season one
+// round never claims a reverse grid.
+function roundHasSprint(ev) {
+    if (!ev?.season_id || ev?.round == null) return false;
+    return (_eventRows || []).some(x =>
+        x.kind === 'sprint' && x.season_id === ev.season_id && x.round === ev.round);
+}
+
 function raceSettingsPayload(ev) {
     return {
         // The one-make spec for a sprint. The host builds the lobby, so
         // they need the car and the tyres in front of them.
         spec_car:        ev?.spec_car        ?? null,
         spec_tyres:      ev?.spec_tyres      ?? null,
+        // A feature that sits with a sprint starts on the reversed sprint
+        // result. Admin race too, so nobody is entering the sprint result
+        // between the two, which means the site cannot tell the host the
+        // order on the night: the host sets it by hand off the sprint
+        // classification. So the email says so rather than assuming
+        // everyone remembers.
+        reverse_grid:    ev?.kind !== 'sprint' && roundHasSprint(ev),
         tyre_wear:       ev?.tyre_wear       ?? null,
         fuel_consumption:ev?.fuel_consumption ?? null,
         time_multiplier: ev?.time_multiplier  ?? null,
