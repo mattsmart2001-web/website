@@ -3772,23 +3772,6 @@ function eventForm(e = {}) {
                     <input type="text" name="spec_tyres" value="${esc(e.spec_tyres)}" placeholder="e.g. Sports Hard">
                 </div>
             </div>
-            <div class="form-row">
-                <div class="form-group">
-                    <label>Max Power (BHP)</label>
-                    <input type="number" name="spec_max_power" value="${e.spec_max_power || ''}" min="1" max="2000">
-                </div>
-                <div class="form-group">
-                    <label>Min Weight (kg)</label>
-                    <input type="number" name="spec_min_weight" value="${e.spec_min_weight || ''}" min="1" max="5000">
-                </div>
-            </div>
-            <div class="form-row">
-                <div class="form-group">
-                    <label>Max PP</label>
-                    <input type="number" name="spec_max_pp" value="${e.spec_max_pp || ''}" step="0.01" min="1" max="1200">
-                </div>
-                <div class="form-group"></div>
-            </div>
         </div>
         <div class="form-row">
             <div class="form-group">
@@ -4217,9 +4200,12 @@ async function saveEvent(id) {
         // switched from one to the other does not keep a stale car.
         spec_car:        d.kind === 'sprint' ? (d.spec_car || null) : null,
         spec_tyres:      d.kind === 'sprint' ? (d.spec_tyres || null) : null,
-        spec_max_power:  d.kind === 'sprint' && d.spec_max_power  ? parseInt(d.spec_max_power)    : null,
-        spec_min_weight: d.kind === 'sprint' && d.spec_min_weight ? parseInt(d.spec_min_weight)   : null,
-        spec_max_pp:     d.kind === 'sprint' && d.spec_max_pp     ? parseFloat(d.spec_max_pp)     : null,
+        // Power, weight and PP are not set per round: the sprint runs with
+        // BoP on, which equalises the field already. The columns are left on
+        // the table in case a round ever needs them, but nothing writes them.
+        spec_max_power:  null,
+        spec_min_weight: null,
+        spec_max_pp:     null,
         replay_url: d.replay_url || null,
         notes: d.notes || null,
         tyre_wear:          d.tyre_wear || null,
@@ -5740,6 +5726,10 @@ async function clearAllLobbies(eventId, eventName, seasonId) {
 // and the Test Host Email button.
 function raceSettingsPayload(ev) {
     return {
+        // The one-make spec for a sprint. The host builds the lobby, so
+        // they need the car and the tyres in front of them.
+        spec_car:        ev?.spec_car        ?? null,
+        spec_tyres:      ev?.spec_tyres      ?? null,
         tyre_wear:       ev?.tyre_wear       ?? null,
         fuel_consumption:ev?.fuel_consumption ?? null,
         time_multiplier: ev?.time_multiplier  ?? null,

@@ -58,6 +58,10 @@ function formatRaceTime(startsAt) {
 function buildRaceSettingsTable(rs) {
     if (!rs) return '';
     const rows = [
+        // A sprint is one-make, so the car and the tyres come first: they
+        // are what the host has to set the lobby to before anything else.
+        rs.spec_car        && ['Spec Car',         rs.spec_car],
+        rs.spec_tyres      && ['Spec Tyres',       rs.spec_tyres],
         rs.weather         && ['Weather',          rs.weather],
         rs.time_of_day     && ['Time of Day',      rs.time_of_day],
         rs.tyre_wear       && ['Tyre Wear',        rs.tyre_wear],

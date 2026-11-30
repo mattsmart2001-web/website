@@ -239,6 +239,12 @@
            those are written once at the top of the card and each race
            gets its own row underneath. A round with one race, which is
            every round of season one, keeps the single-line card. */
+        .details-spec {
+            margin-bottom: 0.9rem;
+            padding-bottom: 0.9rem;
+            border-bottom: 1px solid var(--border);
+        }
+
         .event-races {
             display: flex;
             flex-direction: column;
@@ -764,7 +770,8 @@ async function load() {
         const gridBtn = e.status !== 'cancelled'
             ? `<button class="btn-results" onclick="openGrid('${esc(e.id)}','${esc(e.name)}')">Grid</button>`
             : '';
-        const hasDetails = e.tyre_wear || e.fuel_consumption || e.time_multiplier || e.weather || e.time_of_day ||
+        const hasDetails = e.spec_car || e.spec_tyres ||
+                           e.tyre_wear || e.fuel_consumption || e.time_multiplier || e.weather || e.time_of_day ||
                            e.starting_procedure || e.mandatory_pit_stops != null || e.race_details ||
                            e.bop_enabled != null || e.damage_level ||
                            e.refuel_rate_lps != null || e.slipstream ||
@@ -976,6 +983,24 @@ function openRaceDetails(eventId, eventName) {
     const tyrePills = Array.isArray(e.required_tyres) && e.required_tyres.length
         ? e.required_tyres.map(t => `<span class="details-tyre tyre-${esc(String(t).toLowerCase())}">${esc(t)}</span>`).join(' ')
         : null;
+    // The one-make spec for a sprint: which car to buy and the limits it
+    // has to be set to. It goes above the lobby settings because it is the
+    // thing a driver has to act on before race day, not on the night.
+    const specRows = [
+        ['Car',   e.spec_car],
+        ['Tyres', e.spec_tyres],
+    ].filter(([, v]) => v && String(v).trim());
+    const specHTML = specRows.length
+        ? `<div class="details-spec">
+               <div class="details-key" style="color:var(--gold);margin-bottom:0.5rem">One-Make Spec</div>
+               <div class="details-grid">${specRows.map(([k, v]) => `
+                   <div class="details-row">
+                       <div class="details-key">${k}</div>
+                       <div class="details-val">${esc(v)}</div>
+                   </div>`).join('')}</div>
+           </div>`
+        : '';
+
     const rows = [
         ['Tyre Wear',          e.tyre_wear],
         ['Fuel Consumption',   e.fuel_consumption],
@@ -1030,7 +1055,7 @@ function openRaceDetails(eventId, eventName) {
         </div>`;
     }
 
-    document.getElementById('details-body').innerHTML = (fieldHTML + qualiHTML + briefingHTML) || '<div class="grid-loading">No race details have been published for this event yet.</div>';
+    document.getElementById('details-body').innerHTML = (specHTML + fieldHTML + qualiHTML + briefingHTML) || '<div class="grid-loading">No race details have been published for this event yet.</div>';
     document.getElementById('details-overlay').classList.add('open');
 }
 function closeRaceDetails() {
