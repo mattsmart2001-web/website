@@ -1903,15 +1903,25 @@ function renderSeasonPick(hasRows) {
     const wrap = document.getElementById('season-pick');
     const sel = document.getElementById('pick-season');
     if (!wrap || !sel) return;
+    /* A season nobody has raced and nobody has switched on is a draft:
+       a calendar being built in admin. It was being offered in this list
+       as "Upcoming", so the public could pick next season and land on an
+       empty table before it had been announced. Same rule as the
+       calendar: a season is public once it is active or has been raced.
+       Whatever is currently selected stays listed regardless, so the
+       control never names a different season to the one on screen. */
+    const pickable = _seasons.filter(s =>
+        s.is_active || hasRows.has(s.id) || s.id === _seasonId);
+
     // One season is not a choice, so the control stays out of the way
     // until there is a second one to switch to.
-    wrap.hidden = _seasons.length < 2;
+    wrap.hidden = pickable.length < 2;
     if (wrap.hidden) return;
     // A season nobody has raced is not "Final", it is next year's
     // calendar sitting there waiting. Only a finished season that has
     // results gets called final.
     const tag = s => s.is_active ? '' : (hasRows.has(s.id) ? ' · Final' : ' · Upcoming');
-    sel.innerHTML = _seasons.map(s =>
+    sel.innerHTML = pickable.map(s =>
         `<option value="${s.id}" ${s.id === _seasonId ? 'selected' : ''}>${esc(s.name)}${
             tag(s)}</option>`).join('');
 }
