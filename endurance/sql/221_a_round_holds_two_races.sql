@@ -80,10 +80,10 @@ BEGIN
     JOIN   pg_class rel ON rel.oid = con.conrelid
     WHERE  rel.relname = 'events'
       AND  con.contype = 'u'
-      AND  (SELECT array_agg(att.attname ORDER BY att.attname)
+      AND  (SELECT array_agg(att.attname::text ORDER BY att.attname::text)
             FROM unnest(con.conkey) k
             JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = k)
-           = ARRAY['round', 'season_id'];
+           = ARRAY['round', 'season_id']::text[];
     IF c IS NOT NULL THEN
         EXECUTE format('ALTER TABLE events DROP CONSTRAINT %I', c);
     END IF;
