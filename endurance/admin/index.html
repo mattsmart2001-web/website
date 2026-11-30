@@ -1301,7 +1301,7 @@ async function loadCache() {
         sb.from('points_systems').select('id,name').order('name'),
         sb.from('teams').select('id,name,slug,manufacturer_id,car_id,max_drivers').order('name'),
         sb.from('drivers').select('id,display_name,slug,career_number,current_team_id').order('display_name'),
-        sb.from('seasons').select('id,name,year').order('year', { ascending: false }),
+        sb.from('seasons').select('id,name,year,is_active').order('year', { ascending: false }),
         // A manufacturer's Gr.3 range, so the driver form can offer the
         // cars that marque actually makes.
         sb.from('manufacturer_cars').select('id,manufacturer_id,name,is_active').order('name'),
@@ -3485,10 +3485,22 @@ async function unlinkDriver(driverId, driverName) {
 // ============================================================
 // 13. Events
 // ============================================================
+// Which season the Events screen is showing. Undefined until the screen
+// first opens, then the season in play, because one season of rounds is
+// what anyone came here to work on. '' means every season.
+let _eventSeasonId;
+
+function setEventSeason(id) { _eventSeasonId = id; renderEvents(); }
+
 async function renderEvents() {
-    const { data, error } = await sb.from('events')
-        .select('*, seasons(name,year)')
-        .order('starts_at', { ascending: false });
+    if (_eventSeasonId === undefined) {
+        const s = (_seasons || []).find(x => x.is_active) || (_seasons || [])[0];
+        _eventSeasonId = s ? s.id : '';
+    }
+
+    let q = sb.from('events').select('*, seasons(name,year)');
+    if (_eventSeasonId) q = q.eq('season_id', _eventSeasonId);
+    const { data, error } = await q.order('starts_at', { ascending: false });
     if (error) { toast(error.message, 'error'); return; }
 
     const evtStatusBadge = s => {
@@ -3496,7 +3508,7 @@ async function renderEvents() {
         return `<span class="badge ${map[s] || 'badge-muted'}">${s.replace('_',' ')}</span>`;
     };
 
-    const rows = data.length === 0 ? `<tr><td colspan="7"><div class="empty-state">No events yet — add one to get started.</div></td></tr>` :
+    const rows = data.length === 0 ? `<tr><td colspan="7"><div class="empty-state">${_eventSeasonId ? 'No rounds in this season yet — add one, or switch to All seasons.' : 'No events yet — add one to get started.'}</div></td></tr>` :
         data.map(e => {
             const lockBtn = e.is_locked
                 ? `<button class="btn-icon" style="border-color:rgba(248,113,113,0.45);color:#fca5a5"
@@ -3535,6 +3547,10 @@ async function renderEvents() {
     document.getElementById('content').innerHTML = `
         <div class="table-wrap">
             <div class="table-toolbar">
+                <select class="table-search" style="flex:0 0 auto;min-width:200px" onchange="setEventSeason(this.value)">
+                    <option value="">All seasons</option>
+                    ${(_seasons || []).map(s => `<option value="${s.id}" ${s.id === _eventSeasonId ? 'selected' : ''}>${esc(s.name)}${s.is_active ? ' · active' : ''}</option>`).join('')}
+                </select>
                 <input class="table-search" type="search" placeholder="Search events…" oninput="filterTable(this,'events-table')">
                 ${exportBtn("exportTableCsv('events-table','events')")}
             </div>
