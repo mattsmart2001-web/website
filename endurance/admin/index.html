@@ -389,6 +389,23 @@
            own columns and the two races are stacked in one cell, each with
            its own time, status and buttons. A round with a single race,
            which is every round of season one, keeps the plain row. */
+        /* Expands in place rather than floating: .table-wrap hides its
+           overflow, so an absolutely positioned menu would be clipped by
+           the table it belongs to. */
+        /* A column, so the summary keeps a button's width instead of
+           stretching to the width of the menu it opens. */
+        .row-more { display: flex; flex-direction: column; align-items: flex-end; gap: 0.4rem; }
+        .row-more > summary { list-style: none; cursor: pointer; user-select: none; width: max-content; }
+        .row-more > summary::-webkit-details-marker { display: none; }
+        .row-more > summary::after { content: ' \25be'; }
+        .row-more[open] > summary::after { content: ' \25b4'; }
+        .row-more-menu {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+            gap: 0.4rem;
+        }
+
         .round-races { display: flex; flex-direction: column; gap: 0.5rem; }
         .round-race {
             display: flex;
@@ -3562,25 +3579,55 @@ async function renderEvents() {
     const lockBadgeFor = e => e.is_locked
         ? `<span class="badge" style="background:rgba(248,113,113,0.15);color:#fca5a5;border:1px solid rgba(248,113,113,0.35);margin-left:0.35rem">🔒 Locked</span>`
         : '';
-    // A feature that sits with a sprint has no qualifying: its grid is
-    // the reversed sprint result. Migration 222 already set the feature
-    // points table's pole point to 0 for the same reason, so this just
-    // takes away the button that should never be pressed. A round with
-    // one race, which is every round of season one, keeps it.
-    const actionsFor = (e, paired) => `
-                    <button class="btn-icon" onclick="viewEventEntries('${e.id}','${esc(e.name)}','${e.season_id}')">Entries</button>
-                    <button class="btn-icon" onclick="viewEventLobbies('${e.id}','${esc(e.name)}','${e.season_id}')">Splits</button>
-                    ${paired && e.kind === 'sprint' ? `<button class="btn-icon" onclick="syncRoundEntries('${e.id}')" title="Copy this sprint's field and splits onto the feature. Happens by itself whenever the sprint's entries change; this is for forcing it.">Sync Field</button>` : ''}
-                    ${paired && e.kind === 'sprint' ? `<button class="btn-icon" onclick="rebuildFeatureGrid('${e.id}')" title="Rebuild the feature grid from this sprint's result, reversed. Happens by itself whenever the sprint result changes; this is for forcing it.">Reverse Grid</button>` : ''}
-                    ${paired && e.kind !== 'sprint' ? '' : `<button class="btn-icon" onclick="viewEventQualifying('${e.id}','${esc(e.name)}')">Qualifying</button>`}
-                    <button class="btn-icon" onclick="viewEventResults('${e.id}','${esc(e.name)}')">Results</button>
-                    <button class="btn-icon" onclick="viewEventPenalties('${e.id}','${esc(e.name)}')">Penalties</button>
-                    <button class="btn-icon" onclick="viewEventSteward('${e.id}','${esc(e.name)}')">Steward</button>
-                    <button class="btn-icon gold" onclick="generateRaceReport('${e.id}','${esc(e.name)}','${e.season_id}')">Race Report</button>
-                    ${lockBtnFor(e)}
-                    <button class="btn-icon" onclick="editEvent('${e.id}')">Edit</button>
-                    <button class="btn-icon danger" onclick="resetEventStats('${e.id}','${esc(e.name)}')">Reset Stats</button>
-                    <button class="btn-icon danger" onclick="deleteEvent('${e.id}','${esc(e.name)}')">Delete</button>`;
+    /* The row buttons, in two groups.
+
+       A paired round put twenty-three buttons on one line, with Reset
+       Stats and Delete sitting a slip away from Results and Lock on
+       race night. So the everyday ones stay out and the rest go behind
+       More, which expands in place rather than floating: .table-wrap
+       hides its overflow, and a dropdown would have been clipped by it.
+
+       What a race does not need at all is simply not there:
+
+       * a paired feature has no qualifying, because its grid is the
+         reversed sprint result, and 222 set that points table's pole
+         to 0 for the same reason
+       * a paired feature has no Splits either: they mirror the sprint
+         and do not change between two races on the same night. Entries
+         stays, because a withdrawal between the races is real
+       * a sprint has no Race Report. It is thirty minutes of one-make
+         qualifying that happens to pay points, and the feature's
+         report covers the round */
+    const actionsFor = (e, paired) => {
+        const pairedFeature = paired && e.kind !== 'sprint';
+        const pairedSprint  = paired && e.kind === 'sprint';
+        const everyday = [
+            `<button class="btn-icon" onclick="viewEventEntries('${e.id}','${esc(e.name)}','${e.season_id}')">Entries</button>`,
+            pairedFeature ? '' : `<button class="btn-icon" onclick="viewEventLobbies('${e.id}','${esc(e.name)}','${e.season_id}')">Splits</button>`,
+            pairedFeature ? '' : `<button class="btn-icon" onclick="viewEventQualifying('${e.id}','${esc(e.name)}')">Qualifying</button>`,
+            `<button class="btn-icon" onclick="viewEventResults('${e.id}','${esc(e.name)}')">Results</button>`,
+            `<button class="btn-icon" onclick="viewEventPenalties('${e.id}','${esc(e.name)}')">Penalties</button>`,
+            `<button class="btn-icon" onclick="viewEventSteward('${e.id}','${esc(e.name)}')">Steward</button>`,
+            pairedSprint ? '' : `<button class="btn-icon gold" onclick="generateRaceReport('${e.id}','${esc(e.name)}','${e.season_id}')">Race Report</button>`,
+            lockBtnFor(e),
+        ].filter(Boolean).join('\n                    ');
+
+        const more = [
+            pairedSprint ? `<button class="btn-icon" onclick="syncRoundEntries('${e.id}')" title="Copy this sprint's field and splits onto the feature. Happens by itself whenever the sprint's entries change; this is for forcing it.">Sync Field</button>` : '',
+            pairedSprint ? `<button class="btn-icon" onclick="rebuildFeatureGrid('${e.id}')" title="Rebuild the feature grid from this sprint's result, reversed. Happens by itself whenever the sprint result changes; this is for forcing it.">Reverse Grid</button>` : '',
+            `<button class="btn-icon" onclick="editEvent('${e.id}')">Edit</button>`,
+            `<button class="btn-icon danger" onclick="resetEventStats('${e.id}','${esc(e.name)}')">Reset Stats</button>`,
+            `<button class="btn-icon danger" onclick="deleteEvent('${e.id}','${esc(e.name)}')">Delete</button>`,
+        ].filter(Boolean).join('\n                        ');
+
+        return `${everyday}
+                    <details class="row-more" onclick="closeOtherRowMenus(this)">
+                        <summary class="btn-icon">More</summary>
+                        <div class="row-more-menu">
+                        ${more}
+                        </div>
+                    </details>`;
+    };
 
     // Group by season and round. A round used to be one race and from
     // season two it is two, so the row is built from the round.
@@ -3736,6 +3783,12 @@ async function rebuildFeatureGrid(sprintEventId) {
     if (error) { toast(error.message, 'error'); return; }
     if (data?.skipped) { toast(`No grid set: ${data.skipped}.`, 'error'); return; }
     toast(`Feature grid set for ${data.placed} car${data.placed === 1 ? '' : 's'}.`, 'success');
+}
+
+// One open More menu at a time, so a long table does not end up with
+// several expanded rows nobody closed.
+function closeOtherRowMenus(el) {
+    document.querySelectorAll('details.row-more[open]').forEach(d => { if (d !== el) d.open = false; });
 }
 
 function formatDatetime(iso) {
