@@ -383,6 +383,39 @@
             gap: 0.4rem;
             justify-content: flex-end;
         }
+
+        /* From season two a round holds a sprint and a feature. They share
+           a season, a round number and a circuit, so those stay in their
+           own columns and the two races are stacked in one cell, each with
+           its own time, status and buttons. A round with a single race,
+           which is every round of season one, keeps the plain row. */
+        .round-races { display: flex; flex-direction: column; gap: 0.5rem; }
+        .round-race {
+            display: flex;
+            align-items: center;
+            gap: 0.7rem;
+            flex-wrap: wrap;
+        }
+        .round-race + .round-race {
+            border-top: 1px solid var(--border);
+            padding-top: 0.5rem;
+        }
+        .round-race-kind {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.6rem;
+            font-weight: 800;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            width: 62px;
+            flex-shrink: 0;
+        }
+        .round-race.is-sprint .round-race-kind { color: var(--gold); }
+        .round-race-when {
+            font-size: 0.78rem;
+            color: var(--muted);
+            white-space: nowrap;
+        }
+        .round-race .row-actions { margin-left: auto; flex-wrap: wrap; }
         .btn-icon {
             padding: 0.44rem 0.85rem;
             border-radius: 8px;
@@ -3489,6 +3522,7 @@ async function unlinkDriver(driverId, driverName) {
 // first opens, then the season in play, because one season of rounds is
 // what anyone came here to work on. '' means every season.
 let _eventSeasonId;
+let _eventRows = [];
 
 function setEventSeason(id) { _eventSeasonId = id; renderEvents(); }
 
@@ -3502,35 +3536,26 @@ async function renderEvents() {
     if (_eventSeasonId) q = q.eq('season_id', _eventSeasonId);
     const { data, error } = await q.order('starts_at', { ascending: false });
     if (error) { toast(error.message, 'error'); return; }
+    _eventRows = data || [];
 
     const evtStatusBadge = s => {
         const map = { scheduled: 'badge-muted', in_progress: 'badge-gold', completed: 'badge-green', cancelled: 'badge-muted' };
         return `<span class="badge ${map[s] || 'badge-muted'}">${s.replace('_',' ')}</span>`;
     };
 
-    const rows = data.length === 0 ? `<tr><td colspan="7"><div class="empty-state">${_eventSeasonId ? 'No rounds in this season yet — add one, or switch to All seasons.' : 'No events yet — add one to get started.'}</div></td></tr>` :
-        data.map(e => {
-            const lockBtn = e.is_locked
-                ? `<button class="btn-icon" style="border-color:rgba(248,113,113,0.45);color:#fca5a5"
-                       onclick="toggleEventLock('${e.id}','${esc(e.name)}',false)"
-                       title="Unlock this event">🔓 Unlock</button>`
-                : `<button class="btn-icon" style="border-color:rgba(255,209,102,0.45);color:var(--gold)"
-                       onclick="toggleEventLock('${e.id}','${esc(e.name)}',true)"
-                       title="Lock this event — no further edits to entries, qualifying, results, penalties or stewards">🔒 Lock</button>`;
-            const lockBadge = e.is_locked
-                ? `<span class="badge" style="background:rgba(248,113,113,0.15);color:#fca5a5;border:1px solid rgba(248,113,113,0.35);margin-left:0.35rem">🔒 Locked</span>`
-                : '';
-            return `
-            <tr>
-                <td><strong>R${e.round}</strong>
-                    <span class="badge ${e.kind === 'sprint' ? 'badge-gold' : 'badge-muted'}" style="margin-left:0.35rem">${e.kind === 'sprint' ? 'Sprint' : 'Feature'}</span>
-                    <div class="td-muted" style="font-size:0.74rem">${esc(e.seasons?.name || '')}</div></td>
-                <td><strong>${esc(e.name)}</strong>${lockBadge}</td>
-                <td class="td-muted">${esc(e.circuit_name)}${e.circuit_country ? ` (${esc(e.circuit_country)})` : ''}</td>
-                <td class="td-muted" style="font-size:0.78rem">${formatDatetime(e.starts_at)}</td>
-                <td class="td-muted">${e.duration_hours}h</td>
-                <td>${evtStatusBadge(e.status)}</td>
-                <td><div class="row-actions">
+    // Per-race pieces, shared by a one-race round and by each line of a
+    // round that holds a sprint and a feature.
+    const lockBtnFor = e => e.is_locked
+        ? `<button class="btn-icon" style="border-color:rgba(248,113,113,0.45);color:#fca5a5"
+               onclick="toggleEventLock('${e.id}','${esc(e.name)}',false)"
+               title="Unlock this event">🔓 Unlock</button>`
+        : `<button class="btn-icon" style="border-color:rgba(255,209,102,0.45);color:var(--gold)"
+               onclick="toggleEventLock('${e.id}','${esc(e.name)}',true)"
+               title="Lock this event — no further edits to entries, qualifying, results, penalties or stewards">🔒 Lock</button>`;
+    const lockBadgeFor = e => e.is_locked
+        ? `<span class="badge" style="background:rgba(248,113,113,0.15);color:#fca5a5;border:1px solid rgba(248,113,113,0.35);margin-left:0.35rem">🔒 Locked</span>`
+        : '';
+    const actionsFor = e => `
                     <button class="btn-icon" onclick="viewEventEntries('${e.id}','${esc(e.name)}','${e.season_id}')">Entries</button>
                     <button class="btn-icon" onclick="viewEventLobbies('${e.id}','${esc(e.name)}','${e.season_id}')">Splits</button>
                     <button class="btn-icon" onclick="viewEventQualifying('${e.id}','${esc(e.name)}')">Qualifying</button>
@@ -3538,11 +3563,68 @@ async function renderEvents() {
                     <button class="btn-icon" onclick="viewEventPenalties('${e.id}','${esc(e.name)}')">Penalties</button>
                     <button class="btn-icon" onclick="viewEventSteward('${e.id}','${esc(e.name)}')">Steward</button>
                     <button class="btn-icon gold" onclick="generateRaceReport('${e.id}','${esc(e.name)}','${e.season_id}')">Race Report</button>
-                    ${lockBtn}
+                    ${lockBtnFor(e)}
                     <button class="btn-icon" onclick="editEvent('${e.id}')">Edit</button>
                     <button class="btn-icon danger" onclick="resetEventStats('${e.id}','${esc(e.name)}')">Reset Stats</button>
-                    <button class="btn-icon danger" onclick="deleteEvent('${e.id}','${esc(e.name)}')">Delete</button>
-                </div></td>
+                    <button class="btn-icon danger" onclick="deleteEvent('${e.id}','${esc(e.name)}')">Delete</button>`;
+
+    // Group by season and round. A round used to be one race and from
+    // season two it is two, so the row is built from the round.
+    const groups = [];
+    const seenRound = new Map();
+    (data || []).forEach(e => {
+        const k = `${e.season_id}|${e.round}`;
+        let g = seenRound.get(k);
+        if (!g) { g = { races: [] }; seenRound.set(k, g); groups.push(g); }
+        g.races.push(e);
+    });
+    // Sprint before feature, which is also the order they are run in.
+    groups.forEach(g => g.races.sort((a, b) =>
+        (a.kind === 'sprint' ? 0 : 1) - (b.kind === 'sprint' ? 0 : 1)
+        || new Date(a.starts_at || 0) - new Date(b.starts_at || 0)));
+
+    const rows = (data || []).length === 0 ? `<tr><td colspan="7"><div class="empty-state">${_eventSeasonId ? 'No rounds in this season yet — add one, or switch to All seasons.' : 'No events yet — add one to get started.'}</div></td></tr>` :
+        groups.map(g => {
+            // The feature is the race the round is named after and the one
+            // whose state the round is in, so a finished sprint does not
+            // make the whole round look done.
+            const lead = g.races.find(e => e.kind !== 'sprint') || g.races[0];
+
+            if (g.races.length === 1) {
+                const e = g.races[0];
+                return `
+            <tr>
+                <td><strong>R${e.round}</strong>
+                    <span class="badge ${e.kind === 'sprint' ? 'badge-gold' : 'badge-muted'}" style="margin-left:0.35rem">${e.kind === 'sprint' ? 'Sprint' : 'Feature'}</span>
+                    <div class="td-muted" style="font-size:0.74rem">${esc(e.seasons?.name || '')}</div></td>
+                <td><strong>${esc(e.name)}</strong>${lockBadgeFor(e)}</td>
+                <td class="td-muted">${esc(e.circuit_name)}${e.circuit_country ? ` (${esc(e.circuit_country)})` : ''}</td>
+                <td class="td-muted" style="font-size:0.78rem">${formatDatetime(e.starts_at)}</td>
+                <td class="td-muted">${e.duration_hours}h</td>
+                <td>${evtStatusBadge(e.status)}</td>
+                <td><div class="row-actions">${actionsFor(e)}</div></td>
+            </tr>`;
+            }
+
+            const raceLines = g.races.map(e => {
+                const kind = e.kind === 'sprint' ? 'Sprint' : 'Feature';
+                const len = e.lap_limit ? `${e.lap_limit} lap${e.lap_limit === 1 ? '' : 's'}` : `${e.duration_hours}h`;
+                return `
+                    <div class="round-race ${e.kind === 'sprint' ? 'is-sprint' : 'is-feature'}">
+                        <div class="round-race-kind">${kind}</div>
+                        <div class="round-race-when">${formatDatetime(e.starts_at)} · ${len}</div>
+                        ${evtStatusBadge(e.status)}${lockBadgeFor(e)}
+                        <div class="row-actions">${actionsFor(e)}</div>
+                    </div>`;
+            }).join('');
+
+            return `
+            <tr>
+                <td><strong>R${lead.round}</strong>
+                    <div class="td-muted" style="font-size:0.74rem">${esc(lead.seasons?.name || '')}</div></td>
+                <td><strong>${esc(lead.name)}</strong></td>
+                <td class="td-muted">${esc(lead.circuit_name)}${lead.circuit_country ? ` (${esc(lead.circuit_country)})` : ''}</td>
+                <td colspan="4"><div class="round-races">${raceLines}</div></td>
             </tr>`;
         }).join('');
 
@@ -3555,13 +3637,45 @@ async function renderEvents() {
                 </select>
                 <input class="table-search" type="search" placeholder="Search events…" oninput="filterTable(this,'events-table')">
                 <button class="btn-export" onclick="openRoundModal()">+ Add Round</button>
-                ${exportBtn("exportTableCsv('events-table','events')")}
+                ${exportBtn("exportEventsCsv()")}
             </div>
             <table id="events-table"><thead><tr>
                 <th>Round</th><th>Name</th><th>Circuit</th><th>Date</th><th>Duration</th><th>Status</th><th></th>
             </tr></thead><tbody>${rows}</tbody></table>
         </div>
         <div id="event-entries-panel"></div>`;
+}
+
+/* Events export.
+
+   The generic exporter reads a table out of the DOM and skips any row
+   whose cell count does not match the headers. A round that holds a
+   sprint and a feature is one row with the two races stacked in a
+   merged cell, so it would have been dropped from the CSV without a
+   word. This reads the rows that were fetched instead, and gives each
+   race a line of its own, which is what the data actually is. */
+function exportEventsCsv() {
+    const headers = ['Season', 'Round', 'Kind', 'Name', 'Circuit', 'Country',
+                     'Date', 'Length', 'Status', 'Locked', 'Slug'];
+    const rows = (_eventRows || [])
+        .slice()
+        .sort((a, b) =>
+            new Date(b.starts_at || 0) - new Date(a.starts_at || 0)
+            || (a.kind === 'sprint' ? 0 : 1) - (b.kind === 'sprint' ? 0 : 1))
+        .map(e => [
+            e.seasons?.name || '',
+            e.round,
+            e.kind === 'sprint' ? 'Sprint' : 'Feature',
+            e.name || '',
+            e.circuit_name || '',
+            e.circuit_country || '',
+            formatDatetime(e.starts_at),
+            e.lap_limit ? `${e.lap_limit} lap${e.lap_limit === 1 ? '' : 's'}` : `${e.duration_hours}h`,
+            e.status || '',
+            e.is_locked ? 'Yes' : 'No',
+            e.slug || '',
+        ]);
+    downloadCsv('events', headers, rows);
 }
 
 function formatDatetime(iso) {
