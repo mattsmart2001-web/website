@@ -654,13 +654,25 @@ async function load() {
     // is being built in admin and should not be on the site, never mind be
     // the first thing the page shows. ?season=<id> still opens it, so a
     // calendar can be checked over before it goes live.
+    // ?season= takes the id or just enough of the name to tell them
+    // apart, so a draft can be opened with ?season=two rather than a uuid.
     const asked = new URLSearchParams(location.search).get('season');
+    const key = v => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     const isPublic = s => s.is_active || raced.has(s.id);
     const publicSeasons = (seasons || []).filter(isPublic);
-    const draftById = id => (seasons || []).find(s => s.id === id);
+    const askedSeason = () => {
+        if (!asked) return null;
+        const k = key(asked);
+        if (!k) return null;
+        return (seasons || []).find(s => s.id === asked)
+            || (seasons || []).find(s => key(s.name) === k)
+            || (seasons || []).find(s => String(s.year) === asked.trim())
+            || (seasons || []).find(s => key(s.name).includes(k))
+            || null;
+    };
 
     const season = (_calSeasonId && (seasons || []).find(s => s.id === _calSeasonId))
-        || (asked && draftById(asked))
+        || askedSeason()
         || publicSeasons.find(s => s.is_active)
         || publicSeasons.find(s => pending.has(s.id))
         || publicSeasons.find(s => raced.has(s.id))
