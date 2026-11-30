@@ -749,6 +749,7 @@
     <button class="tab active" data-tab="drivers" onclick="setTab('drivers')">Drivers</button>
     <button class="tab" data-tab="teams" onclick="setTab('teams')">Teams</button>
     <button class="tab" data-tab="manufacturers" onclick="setTab('manufacturers')">Manufacturers</button>
+    <button class="tab" data-tab="sprint" onclick="setTab('sprint')" id="tab-sprint" hidden>Sprint Cup</button>
     <button class="tab" data-tab="nations" onclick="setTab('nations')">Nations</button>
     <button class="tab" data-tab="ratings" onclick="setTab('ratings')">Ratings</button>
     <button class="tab" data-tab="form" onclick="setTab('form')">Form</button>
@@ -991,6 +992,7 @@ function render() {
     else if (_tab === 'form') renderForm(panel);
     else if (_tab === 'teams') renderTeams(panel);
     else if (_tab === 'manufacturers') renderManufacturers(panel);
+    else if (_tab === 'sprint') renderSprintCup(panel);
     else if (_tab === 'nations') renderNations(panel);
     else renderRatings(panel);
 }
@@ -1177,6 +1179,58 @@ function renderTeams(panel) {
         </div>`;
     animatePodium();
     hydrateCrests();
+}
+
+/* The Sprint Cup.
+
+   The sprint half of the season on its own. Its points also count
+   towards the championship, which is what was agreed, so this is not a
+   separate competition so much as a record of who is doing the sprints
+   well. Kept deliberately plain: there is no podium render and no
+   battle chart, because the title is decided on the drivers table. */
+function renderSprintCup(panel) {
+    if (!_sprintCup.length) {
+        panel.innerHTML = `<div class="state-msg"><h3>No Sprints Yet</h3><p>The Sprint Cup fills in once the first sprint has been run.</p></div>`;
+        return;
+    }
+    const leaderPoints = Number(_sprintCup[0].points) || 0;
+    const rows = _sprintCup.map((r, i) => {
+        const pos = i + 1;
+        const points = Number(r.points) || 0;
+        const leaderTag = pos === 1 ? `<span class="leader-tag">★ ${topWord()}</span>` : '';
+        const gap = pos === 1
+            ? `<span class="leader-pip">${topWord().toUpperCase()}</span>`
+            : `<span class="points-gap">−${(leaderPoints - points).toFixed(points % 1 === 0 && leaderPoints % 1 === 0 ? 0 : 1)}</span>`;
+        const team = r.team_slug
+            ? `<a href="/endurance/teams/?slug=${esc(r.team_slug)}" style="color:inherit;text-decoration:none">${esc(r.team_name)}</a>`
+            : 'Solo';
+        return `<tr class="${rankCls(pos)}">
+            <td class="${posCls(pos)}"><div class="pos-stack"><span>${pos}</span></div></td>
+            <td>
+                <div class="name"><a href="/endurance/drivers/?slug=${esc(r.driver_slug)}" style="color:inherit;text-decoration:none">${esc(r.driver_name)}</a>${leaderTag}</div>
+                <div class="meta-line">${team}</div>
+            </td>
+            <td class="lighter center hide-mob">${r.races}</td>
+            <td class="lighter center hide-mob">${r.wins}</td>
+            <td class="lighter center hide-mob">${r.podiums}</td>
+            <td class="right"><div class="points">${points}</div>${gap}</td>
+        </tr>`;
+    }).join('');
+
+    panel.innerHTML = `
+        <div class="standings">
+            <table>
+                <thead><tr>
+                    <th style="width:50px">#</th>
+                    <th>Driver</th>
+                    <th class="center hide-mob">Sprints</th>
+                    <th class="center hide-mob">Wins</th>
+                    <th class="center hide-mob">Pod</th>
+                    <th class="right">Points</th>
+                </tr></thead>
+                <tbody>${rows}</tbody>
+            </table>
+        </div>`;
 }
 
 // Team crests are generated client-side (window.gtecRenderCrest), so we
@@ -1971,9 +2025,12 @@ async function load() {
                     : hasRows.has(season.id) ? 'Final standings'
                     : 'Not started yet';
 
-    const [d, t, ratings, perEvent, remainingRes, driverMfrs, deds, seasonEvents, myUser] = await Promise.all([
+    const [d, t, sprintCup, ratings, perEvent, remainingRes, driverMfrs, deds, seasonEvents, myUser] = await Promise.all([
         sb.from('driver_standings').select('*').eq('season_id', season.id),
         sb.from('team_standings').select('*').eq('season_id', season.id),
+        // The sprint championship. No rows at all in a season without
+        // sprints, which is why the tab stays hidden for season one.
+        sb.from('sprint_cup_standings').select('*').eq('season_id', season.id),
         sb.from('driver_current_ratings').select('driver_id, rating, last_rated_at'),
         // Per-event, per-driver points so we can derive "rank before the last
         // event" and show championship movement arrows.
@@ -2000,6 +2057,12 @@ async function load() {
         // The signed-in user's own driver, if any — powers the "Compare me" preset.
         sb.auth.getUser(),
     ]);
+
+    _sprintCup = (sprintCup?.data || [])
+        .slice()
+        .sort((a, b) => (Number(b.points) - Number(a.points)) || (Number(b.wins) - Number(a.wins)));
+    const sprintTab = document.getElementById('tab-sprint');
+    if (sprintTab) sprintTab.hidden = !_sprintCup.length;
 
     _remaining = new Set((remainingRes.data || []).map(r => r.round)).size;
     const ps = season.points_systems;
@@ -2146,7 +2209,11 @@ async function load() {
             color: dr.brand_color,
             points: 0, wins: 0, podiums: 0, poles: 0, fl: 0, drivers: 0,
         });
-        m.points  += Number(dr.points)       || 0;
+        // Feature races only, as agreed: the manufacturers table is a
+        // record of the endurance races, not of the sprints. feature_points
+        // comes from the standings view and equals points in season one,
+        // which has no sprints, so nothing there moves.
+        m.points  += Number(dr.feature_points ?? dr.points) || 0;
         m.wins    += Number(dr.wins)         || 0;
         m.podiums += Number(dr.podiums)      || 0;
         m.poles   += Number(dr.poles)        || 0;
@@ -2204,6 +2271,7 @@ async function load() {
 // Built entirely client-side from data already loaded: per-event points
 // (net of that event's deductions, so cumulative ends at the standings
 // total) over the season's completed rounds.
+let _sprintCup = [];         // the sprint championship, empty until a sprint is run
 let _btEvents = [];          // [{ids:[eventId], round, name}] every round in the season, in order
 let _btLastIdx = -1;         // index of the last completed round in _btEvents
 let _btPts    = {};          // driver_id -> cumulative points (null for rounds not yet raced)
