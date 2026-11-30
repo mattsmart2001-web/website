@@ -254,6 +254,8 @@
             border-bottom: 1px solid var(--border);
         }
 
+        .event-round-actions { margin-top: 0.6rem; }
+
         .event-races {
             display: flex;
             flex-direction: column;
@@ -730,6 +732,20 @@ async function load() {
         return;
     }
 
+    /* Which races have a starting order worked out. A feature gets one
+       once its sprint has been run, and that order is the only thing a
+       race's own Grid button is for, now that the field itself belongs
+       to the round rather than to either race. */
+    const gridOrderEvents = new Set();
+    try {
+        const { data: placed } = await sb.from('entries')
+            .select('event_id')
+            .in('event_id', events.map(e => e.id))
+            .not('grid_position', 'is', null);
+        (placed || []).forEach(r => gridOrderEvents.add(r.event_id));
+    } catch (err) { /* nothing has a grid order yet: carry on without */ }
+    events.forEach(e => { e.has_grid_order = gridOrderEvents.has(e.id); });
+
     const startDt = events[0].starts_at ? new Date(events[0].starts_at) : (season.starts_on ? new Date(season.starts_on) : null);
     const endDt   = events[events.length - 1].starts_at ? new Date(events[events.length - 1].starts_at) : (season.ends_on ? new Date(season.ends_on) : null);
     const upcoming = startDt && startDt > today;
@@ -769,16 +785,27 @@ async function load() {
 
     // Per-race pieces, used both by a one-race round and by each row of
     // a round that holds a sprint and a feature.
-    const raceBits = e => {
+    const raceBits = (e, roundHasOwnGrid) => {
         const resultsBtn = e.status === 'completed'
             ? `<a class="btn-results" href="/endurance/results/?slug=${esc(e.slug)}">Results →</a>`
             : '';
         const replayBtn = e.replay_url
             ? `<a class="btn-results" href="${esc(e.replay_url)}" target="_blank" rel="noopener">▶ Replay</a>`
             : '';
-        const gridBtn = e.status !== 'cancelled'
-            ? `<button class="btn-results" onclick="openGrid('${esc(e.id)}','${esc(e.name)}')">Grid</button>`
-            : '';
+        /* The field is the round's, not the race's: the feature's entries
+           are copied from the sprint's, so two Grid buttons on one round
+           were two ways to the same list. The round carries one.
+
+           A race keeps its own button only when it has something the
+           round's list does not: a feature whose starting order has been
+           worked out from the sprint. That is an order, not a roster, so
+           it is named for what it is. */
+        const gridBtn = e.status === 'cancelled' ? ''
+            : (!roundHasOwnGrid
+                ? `<button class="btn-results" onclick="openGrid('${esc(e.id)}','${esc(e.name)}')">Grid</button>`
+                : (e.has_grid_order
+                    ? `<button class="btn-results" onclick="openGrid('${esc(e.id)}','${esc(e.name)}')">Starting Order</button>`
+                    : ''));
         const hasDetails = e.spec_car || e.spec_tyres ||
                            e.tyre_wear || e.fuel_consumption || e.time_multiplier || e.weather || e.time_of_day ||
                            e.starting_procedure || e.mandatory_pit_stops != null || e.race_details ||
@@ -856,8 +883,14 @@ async function load() {
         // already shows, and each race is labelled on its own row, so the
         // heading is just the circuit.
         const title = esc(lead.circuit_name);
+        // One Grid for the round. Both races run the same field, so this
+        // is the sprint's list, which is the one the feature copies.
+        const fieldSource = g.races.find(e => e.kind === 'sprint') || lead;
+        const roundGridBtn = fieldSource.status !== 'cancelled'
+            ? `<button class="btn-results" onclick="openGrid('${esc(fieldSource.id)}','${esc(lead.circuit_name || lead.name)}')">Grid</button>`
+            : '';
         const raceRows = g.races.map(e => {
-            const bits = raceBits(e);
+            const bits = raceBits(e, true);
             const kind = e.kind === 'sprint' ? 'Sprint' : 'Feature';
             const len = e.lap_limit ? `${e.lap_limit} lap${e.lap_limit === 1 ? '' : 's'}` : `${e.duration_hours}h`;
             return `
@@ -889,6 +922,7 @@ async function load() {
                         ${lead.circuit_length_km ? `<span>📏 ${lead.circuit_length_km} km</span>` : ''}
                     </div>
                 </div>
+                <div class="event-round-actions">${roundGridBtn}</div>
                 <div class="event-races">${raceRows}</div>
             </div>
         </div>`;
