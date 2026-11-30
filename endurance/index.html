@@ -1205,6 +1205,12 @@
             });
         }, { threshold: 0.12 });
         document.querySelectorAll('.reveal').forEach(el => obs.observe(el));
+
+        // Anything rendered after this runs, such as the round list once
+        // the events come back, has to be handed to the observer too.
+        // Without it a .reveal element nobody is watching sits at opacity
+        // 0 for ever, which reads as a section that failed to load.
+        window.gtecRevealObserve = el => obs.observe(el);
     })();
 
 </script>
@@ -1409,13 +1415,46 @@
 
                     // The heading counted eight rounds in words. Now it
                     // counts whatever the season actually holds.
+                    // Registered with the scroll-reveal observer, which has
+                    // already been and gone by the time this renders.
+                    listEl.querySelectorAll('.reveal').forEach(el => {
+                        if (typeof window.gtecRevealObserve === 'function') window.gtecRevealObserve(el);
+                        else el.classList.add('visible');
+                    });
+
                     const n = byRound.length;
+                    const WORDS = ['zero','one','two','three','four','five','six','seven',
+                                   'eight','nine','ten','eleven','twelve'];
+                    const word = k => WORDS[k] || String(k);
+                    const Word = k => { const w = word(k); return w.charAt(0).toUpperCase() + w.slice(1); };
+                    // "One rounds across one countries" is the kind of thing
+                    // a part-entered calendar produces, so count the nouns.
+                    const many = (k, one, lots) => `${word(k)} ${k === 1 ? one : lots}`;
+
                     const h2 = listEl.parentElement?.querySelector('.gtec-h2');
                     if (h2) h2.textContent = n === 1
                         ? 'One round. One legendary venue.'
-                        : `${n} rounds. ${n} legendary venues.`;
+                        : `${Word(n)} rounds. ${Word(n)} legendary venues.`;
+
                     const eyebrow = document.getElementById('rounds-eyebrow');
                     if (eyebrow && season) eyebrow.textContent = shortName;
+
+                    // The lead said "eight of the most demanding circuits"
+                    // in the markup, which stops being true the moment a
+                    // season has a different number of rounds. Only
+                    // rewritten for a season that is actually running: the
+                    // off-season copy above already handles the other case.
+                    const leadEl = document.getElementById('rounds-lead');
+                    if (leadEl && season) {
+                        const anySprint = byRound.some(g => g.races.some(e => e.kind === 'sprint'));
+                        const places = new Set(byRound.map(g =>
+                            (g.races.find(e => e.kind !== 'sprint') || g.races[0]).circuit_country).filter(Boolean));
+                        const lead = `${many(n, 'round', 'rounds')} across ${many(places.size, 'country', 'countries')}.`;
+                        leadEl.textContent = lead.charAt(0).toUpperCase() + lead.slice(1)
+                            + (anySprint
+                                ? ' Every round is a sprint that sets the grid, then the feature race.'
+                                : '');
+                    }
                 }
             }
 
