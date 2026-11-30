@@ -3563,6 +3563,7 @@ async function renderEvents() {
     const actionsFor = (e, paired) => `
                     <button class="btn-icon" onclick="viewEventEntries('${e.id}','${esc(e.name)}','${e.season_id}')">Entries</button>
                     <button class="btn-icon" onclick="viewEventLobbies('${e.id}','${esc(e.name)}','${e.season_id}')">Splits</button>
+                    ${paired && e.kind === 'sprint' ? `<button class="btn-icon" onclick="syncRoundEntries('${e.id}')" title="Copy this sprint's field and splits onto the feature. Happens by itself whenever the sprint's entries change; this is for forcing it.">Sync Field</button>` : ''}
                     ${paired && e.kind !== 'sprint' ? '' : `<button class="btn-icon" onclick="viewEventQualifying('${e.id}','${esc(e.name)}')">Qualifying</button>`}
                     <button class="btn-icon" onclick="viewEventResults('${e.id}','${esc(e.name)}')">Results</button>
                     <button class="btn-icon" onclick="viewEventPenalties('${e.id}','${esc(e.name)}')">Penalties</button>
@@ -3681,6 +3682,25 @@ function exportEventsCsv() {
             e.slug || '',
         ]);
     downloadCsv('events', headers, rows);
+}
+
+/* Push a sprint's field onto its feature by hand.
+
+   The database does this by itself whenever a sprint's entries or
+   drivers change, so this button is for the cases where it could not:
+   the feature was locked at the time, or somebody edited the feature's
+   entries directly and it has drifted. Running it is always safe, it
+   only ever makes the feature match the sprint. */
+async function syncRoundEntries(sprintEventId) {
+    const { data, error } = await sb.rpc('sync_round_entries', { p_sprint_event_id: sprintEventId });
+    if (error) { toast(error.message, 'error'); return; }
+    if (data?.skipped) { toast(`Nothing to sync: ${data.skipped}.`, 'error'); return; }
+    const bits = [];
+    if (data?.added)   bits.push(`${data.added} added`);
+    if (data?.removed) bits.push(`${data.removed} removed`);
+    if (data?.updated) bits.push(`${data.updated} updated`);
+    toast(bits.length ? `Feature field synced: ${bits.join(', ')}.` : 'Feature field already matched.', 'success');
+    await renderEvents();
 }
 
 function formatDatetime(iso) {
