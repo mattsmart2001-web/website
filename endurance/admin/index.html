@@ -3524,6 +3524,13 @@ async function unlinkDriver(driverId, driverName) {
 let _eventSeasonId;
 let _eventRows = [];
 
+// The kind of an event, from the rows the events list last fetched.
+// Unknown means treat it as a feature, so a panel opened by some other
+// route never loses a button it should have had.
+function eventKindById(id) {
+    return (_eventRows || []).find(e => e.id === id)?.kind || 'feature';
+}
+
 function setEventSeason(id) { _eventSeasonId = id; renderEvents(); }
 
 async function renderEvents() {
@@ -6623,7 +6630,7 @@ async function viewEventResults(eventId, eventName, lobbyFilter) {
                     ${filterSelect}
                     ${exportBtn(`exportResultsCsv('${esc(eventName)}')`)}
                     <button class="btn-icon" onclick="recomputePoints('${eventId}','${esc(eventName)}')">Recompute Points</button>
-                    <button class="btn-icon" onclick="computeElo('${eventId}')">Compute Elo</button>
+                    ${eventKindById(eventId) === 'sprint' ? '' : `<button class="btn-icon" onclick="computeElo('${eventId}')">Compute Elo</button>`}
                     <button class="btn-add" onclick="saveResults('${eventId}','${esc(eventName)}')">Save All</button>
                 </div>
             </div>
@@ -6840,6 +6847,7 @@ async function computeElo(eventId) {
     const { data, error } = await sb.rpc('compute_elo_for_event', { p_event_id: eventId });
     if (error) { toast(error.message, 'error'); return; }
     if (data?.error) { toast(data.error, 'error'); return; }
+    if (data?.skipped === 'sprint') { toast(data.message || 'Sprints are not rated.', 'error'); return; }
     const excused = data.disconnects_excused || 0;
     const tail = excused
         ? ` ${excused} disconnect${excused !== 1 ? 's' : ''} excused.`
