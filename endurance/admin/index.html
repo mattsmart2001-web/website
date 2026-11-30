@@ -3592,18 +3592,21 @@ async function renderEvents() {
        * a paired feature has no qualifying, because its grid is the
          reversed sprint result, and 222 set that points table's pole
          to 0 for the same reason
-       * a paired feature has no Splits either: they mirror the sprint
-         and do not change between two races on the same night. Entries
-         stays, because a withdrawal between the races is real
        * a sprint has no Race Report. It is thirty minutes of one-make
          qualifying that happens to pay points, and the feature's
-         report covers the round */
+         report covers the round
+
+       Splits stays on both. It looks redundant on a feature, whose
+       splits mirror the sprint's, but Notify Drivers lives in that
+       panel and it is the only way to send the feature's host email:
+       the one carrying the feature's own lobby settings and the line
+       telling the host to set the reversed grid by hand. */
     const actionsFor = (e, paired) => {
         const pairedFeature = paired && e.kind !== 'sprint';
         const pairedSprint  = paired && e.kind === 'sprint';
         const everyday = [
             `<button class="btn-icon" onclick="viewEventEntries('${e.id}','${esc(e.name)}','${e.season_id}')">Entries</button>`,
-            pairedFeature ? '' : `<button class="btn-icon" onclick="viewEventLobbies('${e.id}','${esc(e.name)}','${e.season_id}')">Splits</button>`,
+            `<button class="btn-icon" onclick="viewEventLobbies('${e.id}','${esc(e.name)}','${e.season_id}')">Splits</button>`,
             pairedFeature ? '' : `<button class="btn-icon" onclick="viewEventQualifying('${e.id}','${esc(e.name)}')">Qualifying</button>`,
             `<button class="btn-icon" onclick="viewEventResults('${e.id}','${esc(e.name)}')">Results</button>`,
             `<button class="btn-icon" onclick="viewEventPenalties('${e.id}','${esc(e.name)}')">Penalties</button>`,
