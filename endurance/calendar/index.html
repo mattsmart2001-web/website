@@ -234,6 +234,42 @@
             flex-shrink: 0;
         }
 
+        /* From season two a round can hold two races, the sprint and the
+           feature. They share a circuit, a date and a track length, so
+           those are written once at the top of the card and each race
+           gets its own row underneath. A round with one race, which is
+           every round of season one, keeps the single-line card. */
+        .event-races {
+            display: flex;
+            flex-direction: column;
+            gap: 0.55rem;
+            margin-top: 0.75rem;
+            padding-top: 0.7rem;
+            border-top: 1px solid var(--border);
+        }
+        .event-race {
+            display: flex;
+            align-items: center;
+            gap: 0.9rem;
+            flex-wrap: wrap;
+        }
+        .event-race-kind {
+            font-family: 'Anton', sans-serif;
+            font-size: 0.76rem;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            color: var(--gold);
+            width: 74px;
+            flex-shrink: 0;
+        }
+        .event-race.is-feature .event-race-kind { color: var(--text); }
+        .event-race > .event-meta { flex: 1; min-width: 0; }
+        .event-race > .event-actions {
+            flex-direction: row;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
         .badge {
             display: inline-flex;
             align-items: center;
@@ -396,6 +432,23 @@
                flex-shrink:0, which would otherwise let them spill over). */
             .event-actions { width: 100%; align-items: flex-start; flex-direction: row; flex-wrap: wrap; }
             .event-round { width: 64px; }
+
+            /* On a phone a race row has to stack, and once it does the
+               sprint's buttons sit directly above the feature's label with
+               nothing to say where one race ends. So each race is given
+               its own band with a rule between them. */
+            .event-races { gap: 0; }
+            .event-race {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 0.5rem;
+                padding: 0.75rem 0;
+            }
+            .event-race + .event-race { border-top: 1px solid var(--border); }
+            .event-race:first-child { padding-top: 0.15rem; }
+            .event-race:last-child { padding-bottom: 0; }
+            .event-race-kind { width: auto; }
+            .event-race > .event-actions { width: 100%; }
         }
     </style>
     <link rel="stylesheet" href="/endurance/assets/gtec-nav.css">
@@ -543,7 +596,7 @@ async function pickSeason(id) {
     await load();
 }
 
-function renderSeasonPick(seasons, current, pending, ever) {
+function renderSeasonPick(seasons, current, pending, raced) {
     const wrap = document.getElementById('season-pick');
     const sel = document.getElementById('pick-season');
     if (!wrap || !sel) return;
@@ -552,8 +605,9 @@ function renderSeasonPick(seasons, current, pending, ever) {
     // Says what each season is rather than just naming it, so picking
     // between three years is not guesswork.
     const tag = s => s.is_active ? ' · Live'
+        : !raced.has(s.id) ? ' · Draft'
         : pending.has(s.id) ? ' · Upcoming'
-        : ever.has(s.id) ? ' · Complete' : '';
+        : ' · Complete';
     sel.innerHTML = seasons.map(s =>
         `<option value="${s.id}" ${s.id === current.id ? 'selected' : ''}>${esc(s.name)}${tag(s)}</option>`
     ).join('');
@@ -587,22 +641,38 @@ async function load() {
         .select('season_id, status, starts_at')
         .neq('status', 'cancelled');
     const nowMs = Date.now();
-    const pending = new Set(), ever = new Set();
+    const pending = new Set(), ever = new Set(), raced = new Set();
     for (const e of (allEvents || [])) {
         ever.add(e.season_id);
+        if (e.status === 'completed') raced.add(e.season_id);
         const toCome = e.status === 'scheduled' || e.status === 'in_progress'
             || (e.starts_at && new Date(e.starts_at).getTime() > nowMs);
         if (toCome) pending.add(e.season_id);
     }
+
+    // A season nobody has raced and nobody has switched on is a draft. It
+    // is being built in admin and should not be on the site, never mind be
+    // the first thing the page shows. ?season=<id> still opens it, so a
+    // calendar can be checked over before it goes live.
+    const asked = new URLSearchParams(location.search).get('season');
+    const isPublic = s => s.is_active || raced.has(s.id);
+    const publicSeasons = (seasons || []).filter(isPublic);
+    const draftById = id => (seasons || []).find(s => s.id === id);
+
     const season = (_calSeasonId && (seasons || []).find(s => s.id === _calSeasonId))
-        || (seasons || []).find(s => s.is_active)
-        || (seasons || []).find(s => pending.has(s.id))
-        || (seasons || []).find(s => ever.has(s.id))
-        || (seasons || [])[0];
+        || (asked && draftById(asked))
+        || publicSeasons.find(s => s.is_active)
+        || publicSeasons.find(s => pending.has(s.id))
+        || publicSeasons.find(s => raced.has(s.id))
+        || publicSeasons[0];
     const finished = season && !pending.has(season.id) && ever.has(season.id);
     if (season) {
         _calSeasonId = season.id;
-        renderSeasonPick(seasons || [], season, pending, ever);
+        // A draft opened by link is added to the list so the picker still
+        // shows what you are looking at, rather than naming another season.
+        const pickable = publicSeasons.some(x => x.id === season.id)
+            ? publicSeasons : [season, ...publicSeasons];
+        renderSeasonPick(pickable, season, pending, raced);
     }
 
     if (!season) {
@@ -664,9 +734,9 @@ async function load() {
 
     const statusLabel = { scheduled: 'Scheduled', in_progress: 'Live', completed: 'Completed', cancelled: 'Cancelled' };
 
-    list.innerHTML = events.map(e => {
-        const f = flag(e.circuit_country);
-        const circuitLine = [f, esc(e.circuit_name), e.circuit_country ? `· ${esc(e.circuit_country)}` : ''].filter(Boolean).join(' ');
+    // Per-race pieces, used both by a one-race round and by each row of
+    // a round that holds a sprint and a feature.
+    const raceBits = e => {
         const resultsBtn = e.status === 'completed'
             ? `<a class="btn-results" href="/endurance/results/?slug=${esc(e.slug)}">Results →</a>`
             : '';
@@ -691,8 +761,39 @@ async function load() {
         const detailsBtn = hasDetails
             ? `<button class="btn-results" onclick="openRaceDetails('${esc(e.id)}','${esc(e.name)}')">Race Details</button>`
             : '';
+        const badge = `<span class="badge badge-${esc(e.status)}">${esc(statusLabel[e.status] || e.status)}</span>`;
+        return { badge, buttons: `${gridBtn}${detailsBtn}${resultsBtn}${replayBtn}` };
+    };
+
+    // Group the events by round. A round used to be one race and from
+    // season two it is two, so the card is built from the round rather
+    // than from the event.
+    const rounds = [];
+    const byRound = new Map();
+    events.forEach(e => {
         _eventsById[e.id] = e;
-        return `
+        let g = byRound.get(e.round);
+        if (!g) { g = { round: e.round, races: [] }; byRound.set(e.round, g); rounds.push(g); }
+        g.races.push(e);
+    });
+    // Sprint first, then feature, which is also the order they are run in.
+    const kindRank = e => (e.kind === 'sprint' ? 0 : 1);
+    rounds.forEach(g => g.races.sort((a, b) =>
+        kindRank(a) - kindRank(b)
+        || new Date(a.starts_at || 0) - new Date(b.starts_at || 0)));
+
+    list.innerHTML = rounds.map(g => {
+        // The feature is the race the round is named after and the one
+        // whose state the round is in, so a finished sprint does not make
+        // the whole round look done.
+        const lead = g.races.find(e => e.kind !== 'sprint') || g.races[0];
+        const f = flag(lead.circuit_country);
+        const circuitLine = [f, esc(lead.circuit_name), lead.circuit_country ? `· ${esc(lead.circuit_country)}` : ''].filter(Boolean).join(' ');
+
+        if (g.races.length === 1) {
+            const e = g.races[0];
+            const bits = raceBits(e);
+            return `
         <div class="event-card status-${esc(e.status)}">
             <div class="event-round">
                 <div class="event-round-label">Round</div>
@@ -710,9 +811,51 @@ async function load() {
                     </div>
                 </div>
                 <div class="event-actions">
-                    <span class="badge badge-${esc(e.status)}">${esc(statusLabel[e.status] || e.status)}</span>
-                    ${gridBtn}${detailsBtn}${resultsBtn}${replayBtn}
+                    ${bits.badge}
+                    ${bits.buttons}
                 </div>
+            </div>
+        </div>`;
+        }
+
+        // A round name carries the round and the circuit, which the card
+        // already shows, and each race is labelled on its own row, so the
+        // heading is just the circuit.
+        const title = esc(lead.circuit_name);
+        const raceRows = g.races.map(e => {
+            const bits = raceBits(e);
+            const kind = e.kind === 'sprint' ? 'Sprint' : 'Feature';
+            const len = e.lap_limit ? `${e.lap_limit} lap${e.lap_limit === 1 ? '' : 's'}` : `${e.duration_hours}h`;
+            return `
+                    <div class="event-race ${e.kind === 'sprint' ? 'is-sprint' : 'is-feature'}">
+                        <div class="event-race-kind">${kind}</div>
+                        <div class="event-meta">
+                            <span>🕐 ${fmtTime(e.starts_at)}</span>
+                            <span>⏱ ${len}</span>
+                        </div>
+                        <div class="event-actions">
+                            ${bits.badge}
+                            ${bits.buttons}
+                        </div>
+                    </div>`;
+        }).join('');
+
+        return `
+        <div class="event-card status-${esc(lead.status)}">
+            <div class="event-round">
+                <div class="event-round-label">Round</div>
+                <div class="event-round-num">${lead.round}</div>
+            </div>
+            <div class="event-body" style="display:block">
+                <div class="event-info">
+                    <div class="event-name">${title}</div>
+                    <div class="event-circuit">${circuitLine}</div>
+                    <div class="event-meta">
+                        <span>📅 ${fmtDate(lead.starts_at)}</span>
+                        ${lead.circuit_length_km ? `<span>📏 ${lead.circuit_length_km} km</span>` : ''}
+                    </div>
+                </div>
+                <div class="event-races">${raceRows}</div>
             </div>
         </div>`;
     }).join('');
