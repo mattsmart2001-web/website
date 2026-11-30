@@ -345,6 +345,18 @@
         .results-item-grid { font-variant-numeric: tabular-nums; white-space: nowrap; color: #f87171; font-weight: 600; }
         .results-item-arrow { color: var(--muted); }
 
+        /* A round holding two races: stated once, then a line per race. */
+        .results-round { background: var(--bg-1); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+        .results-round-head { display: flex; align-items: center; gap: 1rem; padding: 1rem 1.25rem 0.75rem; }
+        .results-race { display: flex; align-items: center; gap: 0.9rem; padding: 0.7rem 1.25rem; border-top: 1px solid var(--border); text-decoration: none; color: var(--text); transition: background 0.15s; }
+        .results-race:hover { background: rgba(var(--gold-rgb),0.06); }
+        .results-race-kind { font-family: 'Orbitron', sans-serif; font-size: 0.6rem; font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; color: var(--gold); width: 64px; flex-shrink: 0; }
+        .results-race.is-feature .results-race-kind { color: var(--text); }
+        .results-race-meta { flex: 1; min-width: 0; font-size: 0.78rem; color: var(--muted); display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+        /* Matches the size the single-race row sets inline, so a season with
+           both shapes does not show two sizes of the same badge. */
+        .results-race-meta .badge { font-size: 0.65rem; }
+
         /* States */
         .state-msg { text-align: center; padding: 5rem 2rem; }
         .state-msg h3 { font-family: 'Anton', sans-serif; font-size: 1.3rem; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 0.5rem; }
@@ -450,7 +462,7 @@ slug ? loadResults(slug) : loadIndex();
 // ── Index: list all completed events ─────────────────────────
 async function loadIndex() {
     const { data: events, error } = await sb.from('events')
-        .select('id, name, slug, circuit_name, circuit_country, starts_at, status, round, seasons(name, year)')
+        .select('id, name, slug, circuit_name, circuit_country, starts_at, status, round, kind, seasons(name, year)')
         .neq('status', 'cancelled')
         .order('starts_at', { ascending: false });
 
@@ -507,6 +519,52 @@ async function loadIndex() {
             <div class="results-item-arrow">→</div>
         </a>`;
 
+    /* A round that holds a sprint and a feature.
+
+       Each race has its own results page, so unlike the calendar these
+       cannot merge into one link. What they can stop doing is printing
+       the round number, the circuit and the date twice and leaving two
+       rows both labelled 1. The round is stated once and the races sit
+       under it, each with its own status, its own grid line and its own
+       link. */
+    const raceLine = e => `
+        <a class="results-race ${e.kind === 'sprint' ? 'is-sprint' : 'is-feature'}" href="/endurance/results/?slug=${encodeURIComponent(e.slug)}">
+            <span class="results-race-kind">${e.kind === 'sprint' ? 'Sprint' : 'Feature'}</span>
+            <span class="results-race-meta"><span class="badge badge-${esc(e.status)}">${esc(statusLabel[e.status] || e.status)}</span>${gridLine(e)}</span>
+            <span class="results-item-arrow">→</span>
+        </a>`;
+
+    const roundBlock = g => {
+        if (g.races.length === 1) return row(g.races[0]);
+        // The feature names the round and carries its date.
+        const lead = g.races.find(e => e.kind !== 'sprint') || g.races[0];
+        return `
+        <div class="results-round">
+            <div class="results-round-head">
+                <div class="results-item-round">${lead.round}</div>
+                <div class="results-item-info">
+                    <div class="results-item-name">${esc(lead.name)}</div>
+                    <div class="results-item-meta">${flag(lead.circuit_country)} ${esc(lead.circuit_name)} · ${fmtDate(lead.starts_at)}</div>
+                </div>
+            </div>
+            ${g.races.map(raceLine).join('')}
+        </div>`;
+    };
+
+    // Sprint before feature, the order they were run in.
+    const byRound = list => {
+        const out = [], seen = new Map();
+        list.forEach(e => {
+            let g = seen.get(e.round);
+            if (!g) { g = { round: e.round, races: [] }; seen.set(e.round, g); out.push(g); }
+            g.races.push(e);
+        });
+        out.forEach(g => g.races.sort((a, b) =>
+            (a.kind === 'sprint' ? 0 : 1) - (b.kind === 'sprint' ? 0 : 1)
+            || new Date(a.starts_at || 0) - new Date(b.starts_at || 0)));
+        return out;
+    };
+
     /* Grouped under a heading per season.
 
        One flat list was fine while there was one season. With two it
@@ -530,13 +588,16 @@ async function loadIndex() {
     }
     // One season is not a grouping, so it gets no heading.
     const items = groups.length < 2
-        ? visible.map(row).join('')
-        : groups.map(g => `
+        ? byRound(visible).map(roundBlock).join('')
+        : groups.map(g => {
+            const rounds = byRound(g.rows);
+            return `
             <div class="results-season">
                 <h2 class="results-season-name">${esc(g.name)}</h2>
-                <span class="results-season-count">${g.rows.length} round${g.rows.length === 1 ? '' : 's'}</span>
+                <span class="results-season-count">${rounds.length} round${rounds.length === 1 ? '' : 's'}</span>
             </div>
-            ${g.rows.map(row).join('')}`).join('');
+            ${rounds.map(roundBlock).join('')}`;
+        }).join('');
 
     app.innerHTML = `
     <div class="page-wrap">
