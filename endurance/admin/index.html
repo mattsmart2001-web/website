@@ -3571,6 +3571,7 @@ async function renderEvents() {
                     <button class="btn-icon" onclick="viewEventEntries('${e.id}','${esc(e.name)}','${e.season_id}')">Entries</button>
                     <button class="btn-icon" onclick="viewEventLobbies('${e.id}','${esc(e.name)}','${e.season_id}')">Splits</button>
                     ${paired && e.kind === 'sprint' ? `<button class="btn-icon" onclick="syncRoundEntries('${e.id}')" title="Copy this sprint's field and splits onto the feature. Happens by itself whenever the sprint's entries change; this is for forcing it.">Sync Field</button>` : ''}
+                    ${paired && e.kind === 'sprint' ? `<button class="btn-icon" onclick="rebuildFeatureGrid('${e.id}')" title="Rebuild the feature grid from this sprint's result, reversed. Happens by itself whenever the sprint result changes; this is for forcing it.">Reverse Grid</button>` : ''}
                     ${paired && e.kind !== 'sprint' ? '' : `<button class="btn-icon" onclick="viewEventQualifying('${e.id}','${esc(e.name)}')">Qualifying</button>`}
                     <button class="btn-icon" onclick="viewEventResults('${e.id}','${esc(e.name)}')">Results</button>
                     <button class="btn-icon" onclick="viewEventPenalties('${e.id}','${esc(e.name)}')">Penalties</button>
@@ -3721,6 +3722,20 @@ async function syncRoundEntries(sprintEventId) {
     if (data?.updated) bits.push(`${data.updated} updated`);
     toast(bits.length ? `Feature field synced: ${bits.join(', ')}.` : 'Feature field already matched.', 'success');
     await renderEvents();
+}
+
+/* Rebuild a feature's starting order from its sprint, reversed.
+
+   The database does this by itself whenever the sprint's result
+   changes, so this is for the cases it could not: the feature was
+   locked when the result went in, or a grid has been edited by hand
+   and needs putting back. Classified runners are reversed; DNFs and
+   anyone who did not run start at the back. */
+async function rebuildFeatureGrid(sprintEventId) {
+    const { data, error } = await sb.rpc('set_feature_grid', { p_sprint_event_id: sprintEventId });
+    if (error) { toast(error.message, 'error'); return; }
+    if (data?.skipped) { toast(`No grid set: ${data.skipped}.`, 'error'); return; }
+    toast(`Feature grid set for ${data.placed} car${data.placed === 1 ? '' : 's'}.`, 'success');
 }
 
 function formatDatetime(iso) {
