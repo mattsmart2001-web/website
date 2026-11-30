@@ -3694,13 +3694,26 @@ function exportEventsCsv() {
 /* Push a sprint's field onto its feature by hand.
 
    The database does this by itself whenever a sprint's entries or
-   drivers change, so this button is for the cases where it could not:
-   the feature was locked at the time, or somebody edited the feature's
-   entries directly and it has drifted. Running it is always safe, it
-   only ever makes the feature match the sprint. */
+   drivers change, right up until the sprint has been run. This button
+   is for the cases it could not cover: the feature was locked at the
+   time, or the two have drifted and the sprint is the one that is
+   right. After the sprint has been run it asks first, because by then
+   the feature may have been changed on purpose. */
 async function syncRoundEntries(sprintEventId) {
-    const { data, error } = await sb.rpc('sync_round_entries', { p_sprint_event_id: sprintEventId });
-    if (error) { toast(error.message, 'error'); return; }
+    let res = await sb.rpc('sync_round_entries', { p_sprint_event_id: sprintEventId });
+    if (res.error) { toast(res.error.message, 'error'); return; }
+
+    // Once the sprint has been run the feature's field is frozen, because
+    // the two races can legitimately differ by then. Forcing a copy over
+    // the top of that throws away any feature-only change, so it is asked
+    // for rather than assumed.
+    if (res.data?.skipped === 'sprint has been run') {
+        if (!confirm(`The sprint has been run, so the feature's field is frozen and may have been changed on purpose.\n\nCopy the sprint's field over it anyway?\n\nAnything set on the feature alone, such as a withdrawal between the two races, will be overwritten.`)) return;
+        res = await sb.rpc('sync_round_entries', { p_sprint_event_id: sprintEventId, p_force: true });
+        if (res.error) { toast(res.error.message, 'error'); return; }
+    }
+
+    const data = res.data;
     if (data?.skipped) { toast(`Nothing to sync: ${data.skipped}.`, 'error'); return; }
     const bits = [];
     if (data?.added)   bits.push(`${data.added} added`);
