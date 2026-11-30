@@ -1013,7 +1013,7 @@
             subject to confirmation.
         </p>
 
-        <ol class="rounds">
+        <ol class="rounds" id="rounds-list">
             <li class="round reveal reveal-delay-1">
                 <span class="round-num">01</span>
                 <div class="round-info">
@@ -1329,6 +1329,94 @@
                 if (cta) cta.textContent = 'Driver and team applications are open now for next '
                     + 'season. Spaces are limited. Submit your application and secure your '
                     + 'place on the grid.';
+            }
+
+            /* The round list.
+
+               It was eight hand-written entries. They were right for
+               season one, but they are hand-written: the day season two
+               goes active the page would still be listing season one's
+               circuits under season two's name. So it is built from the
+               events now.
+
+               A round holds two races from season two, so this groups by
+               round the way the calendar does. The feature gives the
+               round its length; the sprint is noted beside it. A round
+               with one race, which is every round of season one, reads
+               exactly as it did.
+
+               The hand-written list stays in the HTML as the fallback: if
+               the fetch gives nothing, nothing is replaced. */
+            const listSeason = season || lastSeason;
+            if (listSeason) {
+                const { data: roundEvents } = await sb.from('events')
+                    .select('round, name, kind, circuit_name, circuit_country, duration_hours, lap_limit')
+                    .eq('season_id', listSeason.id)
+                    .neq('status', 'cancelled')
+                    .order('round');
+
+                const flag = code => {
+                    const cc = (code || '').trim().toUpperCase();
+                    if (!/^[A-Z]{2}$/.test(cc)) return '';
+                    return String.fromCodePoint(...[...cc].map(ch => 127397 + ch.charCodeAt(0)));
+                };
+                const esc = v => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;')
+                    .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+                // The country is stored as a two letter code. "Belgium"
+                // reads better than "BE", and the browser already knows
+                // the names, so there is no table to keep up to date.
+                let regionNames = null;
+                try { regionNames = new Intl.DisplayNames(['en-GB'], { type: 'region' }); } catch { /* older browser */ }
+                const countryName = cc => {
+                    if (!cc) return '';
+                    try { return regionNames?.of(cc.toUpperCase()) || cc; } catch { return cc; }
+                };
+
+                const byRound = [];
+                const seenRound = new Map();
+                (roundEvents || []).forEach(e => {
+                    let g = seenRound.get(e.round);
+                    if (!g) { g = { round: e.round, races: [] }; seenRound.set(e.round, g); byRound.push(g); }
+                    g.races.push(e);
+                });
+
+                const listEl = document.getElementById('rounds-list');
+                if (listEl && byRound.length) {
+                    listEl.innerHTML = byRound.map((g, i) => {
+                        const feature = g.races.find(e => e.kind !== 'sprint') || g.races[0];
+                        const sprint  = g.races.find(e => e.kind === 'sprint');
+                        const place   = feature.circuit_name || feature.name || '';
+                        const sprintNote = sprint
+                            ? ` · Sprint ${sprint.lap_limit
+                                  ? `${sprint.lap_limit} lap${sprint.lap_limit === 1 ? '' : 's'}`
+                                  : `${sprint.duration_hours * 60} min`}`
+                            : '';
+                        const hours = feature.duration_hours;
+                        // 0.5 would read as "0.5 Hours", and a round that is
+                        // only ever whole hours should not gain a decimal.
+                        const hoursLabel = Number.isInteger(hours) ? hours : String(hours);
+                        const hourWord = `Hour${hours === 1 ? '' : 's'}`;
+                        const country = countryName(feature.circuit_country);
+                        return `<li class="round reveal reveal-delay-${(i % 3) + 1}">
+                <span class="round-num">${String(g.round).padStart(2, '0')}</span>
+                <div class="round-info">
+                    <div class="round-name">${esc(place)} ${hoursLabel} ${hourWord}</div>
+                    <div class="round-meta"><span class="round-flag">${flag(feature.circuit_country)}</span> ${esc(country)}${sprintNote}</div>
+                </div>
+                <div class="round-duration">${hoursLabel}<small>${hourWord}</small></div>
+            </li>`;
+                    }).join('');
+
+                    // The heading counted eight rounds in words. Now it
+                    // counts whatever the season actually holds.
+                    const n = byRound.length;
+                    const h2 = listEl.parentElement?.querySelector('.gtec-h2');
+                    if (h2) h2.textContent = n === 1
+                        ? 'One round. One legendary venue.'
+                        : `${n} rounds. ${n} legendary venues.`;
+                    const eyebrow = document.getElementById('rounds-eyebrow');
+                    if (eyebrow && season) eyebrow.textContent = shortName;
+                }
             }
 
             if (!season) {
