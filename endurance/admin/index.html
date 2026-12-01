@@ -3589,6 +3589,12 @@ async function renderEvents() {
 
        What a race does not need at all is simply not there:
 
+       * a paired feature has no Entries. 224 made the sprint the one
+         place a round's field is entered, and the feature follows by
+         trigger. The mirror is one way and it removes as well as
+         adds, so anything typed into the feature's own panel would be
+         wiped the next time the sprint's field changed. Enter it on
+         the sprint; Sync Field forces it if it ever looks out of step
        * a paired feature has no qualifying, because its grid is the
          reversed sprint result, and 222 set that points table's pole
          to 0 for the same reason
@@ -3605,7 +3611,7 @@ async function renderEvents() {
         const pairedFeature = paired && e.kind !== 'sprint';
         const pairedSprint  = paired && e.kind === 'sprint';
         const everyday = [
-            `<button class="btn-icon" onclick="viewEventEntries('${e.id}','${esc(e.name)}','${e.season_id}')">Entries</button>`,
+            pairedFeature ? '' : `<button class="btn-icon" onclick="viewEventEntries('${e.id}','${esc(e.name)}','${e.season_id}')">Entries</button>`,
             `<button class="btn-icon" onclick="viewEventLobbies('${e.id}','${esc(e.name)}','${e.season_id}')">Splits</button>`,
             pairedFeature ? '' : `<button class="btn-icon" onclick="viewEventQualifying('${e.id}','${esc(e.name)}')">Qualifying</button>`,
             `<button class="btn-icon" onclick="viewEventResults('${e.id}','${esc(e.name)}')">Results</button>`,
