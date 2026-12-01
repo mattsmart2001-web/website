@@ -3614,9 +3614,17 @@ async function renderEvents() {
          qualifying that happens to pay points, and the feature's
          report covers the round
 
-       Splits stays on both. It looks redundant on a feature, whose
-       splits mirror the sprint's, but Notify Drivers lives in that
-       panel and it is the only way to send the feature's host email:
+       The Splits panel opens from both rows, but only the sprint's
+       button is called Splits. On a feature it is Race Night, because
+       that is all it is there: the split controls are left out (they
+       mirror the sprint) and what is left is Notify Drivers, live
+       timing, room codes and screenshots, all of which are that
+       race's own. Two buttons both reading Splits on one round asked
+       which was the real one; two names do not.
+
+       The panel has to stay on the feature because Notify Drivers
+       lives in it, and it is the only way to send the feature's host
+       email:
        the one carrying the feature's own lobby settings and the line
        telling the host to set the reversed grid by hand. */
     const actionsFor = (e, paired) => {
@@ -3624,7 +3632,7 @@ async function renderEvents() {
         const pairedSprint  = paired && e.kind === 'sprint';
         const everyday = [
             pairedFeature ? '' : `<button class="btn-icon" onclick="viewEventEntries('${e.id}','${esc(e.name)}','${e.season_id}')">Entries</button>`,
-            `<button class="btn-icon" onclick="viewEventLobbies('${e.id}','${esc(e.name)}','${e.season_id}')">Splits</button>`,
+            `<button class="btn-icon" onclick="viewEventLobbies('${e.id}','${esc(e.name)}','${e.season_id}')">${pairedFeature ? 'Race Night' : 'Splits'}</button>`,
             pairedFeature ? '' : `<button class="btn-icon" onclick="viewEventQualifying('${e.id}','${esc(e.name)}')">Qualifying</button>`,
             `<button class="btn-icon" onclick="viewEventResults('${e.id}','${esc(e.name)}')">Results</button>`,
             `<button class="btn-icon" onclick="viewEventPenalties('${e.id}','${esc(e.name)}')">Penalties</button>`,
@@ -5523,7 +5531,7 @@ async function viewEventLobbies(eventId, eventName, seasonId) {
     panel.innerHTML = `
         <div class="section-card" style="margin-bottom:1rem">
             <div class="section-card-header">
-                <span class="section-card-title">Splits — ${esc(eventName)}</span>
+                <span class="section-card-title">${mirrored ? 'Race Night' : 'Splits'} — ${esc(eventName)}</span>
             </div>
             ${toolRow('Splits', `
                 ${mirrored ? '' : `
