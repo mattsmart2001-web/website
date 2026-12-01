@@ -1003,6 +1003,44 @@
     </div>
 </section>
 
+<!-- Only for a season that runs sprints. Unhidden by the round list
+     code once it sees one, so season one never shows a format it did
+     not race. -->
+<section class="gtec-section" id="round-format" hidden>
+    <div class="gtec-wrap">
+        <div class="gtec-eyebrow reveal">How A Round Works</div>
+        <h2 class="gtec-h2 reveal reveal-delay-1">Two races. One night.</h2>
+        <p class="gtec-section-lead reveal reveal-delay-2">
+            A short sprint, then the big one. The sprint decides where everybody
+            starts the feature, and the quicker you go, the further back you line
+            up for it. No hiding, no easy afternoons.
+        </p>
+
+        <div class="format-grid">
+            <div class="pillar reveal reveal-delay-1">
+                <div class="pillar-num">01</div>
+                <h3 class="pillar-title">The Sprint</h3>
+                <p class="pillar-desc">Thirty minutes, one make, everybody in the same car. It is on sale in Brand Central for pocket money, so nobody is buying an advantage. Ten minutes of qualifying and away.</p>
+            </div>
+            <div class="pillar reveal reveal-delay-2">
+                <div class="pillar-num">02</div>
+                <h3 class="pillar-title">Flip It Round</h3>
+                <p class="pillar-desc">Win the sprint and you start the feature last. Come last and you lead them away. Everyone has to overtake somebody.</p>
+            </div>
+            <div class="pillar reveal reveal-delay-3">
+                <div class="pillar-num">03</div>
+                <h3 class="pillar-title">The Feature</h3>
+                <p class="pillar-desc">Back in your own Gr.3 car for the real thing. Pit stops, stints, tyres, the lot. This is the race the championship is built on.</p>
+            </div>
+            <div class="pillar reveal reveal-delay-4">
+                <div class="pillar-num">04</div>
+                <h3 class="pillar-title">Both Of Them Count</h3>
+                <p class="pillar-desc">Sprint points go on your championship total, and the sprints have a cup of their own as well. Turn up for one and you are handing out free points.</p>
+            </div>
+        </div>
+    </div>
+</section>
+
 <section class="gtec-section alt">
     <div class="gtec-wrap">
         <div class="gtec-eyebrow reveal" id="rounds-eyebrow">2026 Inaugural Season</div>
@@ -1421,6 +1459,17 @@
                         if (typeof window.gtecRevealObserve === 'function') window.gtecRevealObserve(el);
                         else el.classList.add('visible');
                     });
+
+                    // The sprint explainer belongs to a season that runs
+                    // sprints, and to no other.
+                    const fmt = document.getElementById('round-format');
+                    if (fmt) {
+                        fmt.hidden = !byRound.some(g => g.races.some(e => e.kind === 'sprint'));
+                        if (!fmt.hidden) fmt.querySelectorAll('.reveal').forEach(el => {
+                            if (typeof window.gtecRevealObserve === 'function') window.gtecRevealObserve(el);
+                            else el.classList.add('visible');
+                        });
+                    }
 
                     const n = byRound.length;
                     const WORDS = ['zero','one','two','three','four','five','six','seven',
