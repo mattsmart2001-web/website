@@ -431,6 +431,20 @@
             display: grid; grid-template-columns: 1fr; min-height: 420px;
             overflow: hidden;
         }
+        .champs-band { padding-block: 2.5rem; }
+        .champs-band-row { display: flex; flex-wrap: wrap; gap: 1rem 3rem; align-items: baseline; }
+        .champs-band-item { display: flex; align-items: baseline; gap: 0.75rem; flex-wrap: wrap; }
+        .champs-band-label {
+            font-family: 'Orbitron', sans-serif; font-size: 0.58rem; font-weight: 700;
+            letter-spacing: 0.26em; text-transform: uppercase; color: var(--muted);
+        }
+        .champs-band-name {
+            font-family: 'Anton', sans-serif; font-size: clamp(1.2rem, 2.6vw, 1.8rem);
+            letter-spacing: 0.03em; text-transform: uppercase; color: var(--gold);
+            text-decoration: none;
+        }
+        .champs-band-name:hover { text-decoration: underline; }
+
         .next-round-copy { position: relative; z-index: 2; padding-top: 3rem; max-width: 26ch; }
         .next-round-eyebrow { font-family: 'Orbitron', sans-serif; font-size: 0.62rem; font-weight: 700; letter-spacing: 0.4em; text-transform: uppercase; color: var(--gold); margin-bottom: 0.75rem; text-indent: 0.4em; }
         .next-round-title { font-family: 'Anton', sans-serif; font-size: clamp(1.6rem, 3.4vw, 2.6rem); letter-spacing: 0.02em; text-transform: uppercase; line-height: 1.05; margin-bottom: 0.6rem; }
@@ -989,17 +1003,27 @@
             </div>
             <div class="pillar reveal reveal-delay-4">
                 <div class="pillar-num">04</div>
-                <h3 class="pillar-title">Six Hours Minimum</h3>
-                <p class="pillar-desc">Every round is real endurance. From six-hour sprints to the full 8 Hours of Le Mans on the calendar finale.</p>
+                <h3 class="pillar-title" id="pillar-length-title">Six Hours Minimum</h3>
+                <p class="pillar-desc" id="pillar-length-desc">Every round is real endurance. From six-hour sprints to the full 8 Hours of Le Mans on the calendar finale.</p>
             </div>
         </div>
 
         <div class="stat-strip reveal">
-            <div class="stat-cell"><div class="stat-num" data-count="8">8</div><div class="stat-label">Rounds</div></div>
-            <div class="stat-cell"><div class="stat-num" data-count="52" data-suffix="h">52h</div><div class="stat-label">Of Racing</div></div>
+            <div class="stat-cell"><div class="stat-num" id="stat-rounds" data-count="8">8</div><div class="stat-label">Rounds</div></div>
+            <div class="stat-cell"><div class="stat-num" id="stat-hours" data-count="52" data-suffix="h">52h</div><div class="stat-label">Of Racing</div></div>
             <div class="stat-cell"><div class="stat-num">Gr.3</div><div class="stat-label">Class</div></div>
-            <div class="stat-cell"><div class="stat-num" data-count="27" data-suffix=" Pts">27 Pts</div><div class="stat-label">Max / Race</div></div>
+            <div class="stat-cell"><div class="stat-num" id="stat-fourth" data-count="27" data-suffix=" Pts">27 Pts</div><div class="stat-label" id="stat-fourth-label">Max / Race</div></div>
         </div>
+    </div>
+</section>
+
+<!-- Last season's winners, named once the next season is under way.
+     Filled from the standings, so a late results correction moves it
+     on its own. Hidden until there is a finished season to point at. -->
+<section class="gtec-section champs-band" id="champs-band" hidden>
+    <div class="gtec-wrap">
+        <div class="gtec-eyebrow reveal" id="champs-band-eyebrow">Reigning Champions</div>
+        <div class="champs-band-row reveal reveal-delay-1" id="champs-band-row"></div>
     </div>
 </section>
 
@@ -1391,6 +1415,53 @@
 
                The hand-written list stays in the HTML as the fallback: if
                the fetch gives nothing, nothing is replaced. */
+            /* Last season's winners, once the next one is under way.
+
+               Only while a season is actually running: in the off-season
+               the page already says the last one is complete and the
+               standings are a click away, and naming the champions twice
+               would be the page talking about itself. Read from the
+               standings rather than written down anywhere, so a late
+               stewarding change moves the names on its own. */
+            const prevRaced = season
+                ? (allSeasons || []).find(x => x.id !== season.id && ran.has(x.id))
+                : null;
+            if (prevRaced) {
+                const [{ data: topDrivers }, { data: topTeams }] = await Promise.all([
+                    sb.from('driver_standings').select('driver_name, driver_slug, points')
+                        .eq('season_id', prevRaced.id).order('points', { ascending: false }).limit(1),
+                    sb.from('team_standings').select('team_name, team_slug, points')
+                        .eq('season_id', prevRaced.id).order('points', { ascending: false }).limit(1),
+                ]);
+                const champDriver = (topDrivers || [])[0];
+                const champTeam   = (topTeams || [])[0];
+                const band = document.getElementById('champs-band');
+                const row  = document.getElementById('champs-band-row');
+                if (band && row && (champDriver || champTeam)) {
+                    const esc2 = v => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;')
+                        .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+                    const shortPrev = (String(prevRaced.name || '')
+                        .replace(/^\s*GTEC\s*/i, '').replace(/^Championship\s*/i, '').trim()) || 'Last season';
+                    const eyebrow = document.getElementById('champs-band-eyebrow');
+                    if (eyebrow) eyebrow.textContent = `${shortPrev} Champions`;
+                    row.innerHTML = [
+                        champDriver ? `<div class="champs-band-item">
+                            <span class="champs-band-label">Drivers</span>
+                            <a class="champs-band-name" href="/endurance/drivers/?slug=${esc2(champDriver.driver_slug)}">${esc2(champDriver.driver_name)}</a>
+                        </div>` : '',
+                        champTeam ? `<div class="champs-band-item">
+                            <span class="champs-band-label">Teams</span>
+                            <a class="champs-band-name" href="/endurance/teams/?slug=${esc2(champTeam.team_slug)}">${esc2(champTeam.team_name)}</a>
+                        </div>` : '',
+                    ].filter(Boolean).join('');
+                    band.hidden = false;
+                    band.querySelectorAll('.reveal').forEach(el => {
+                        if (typeof window.gtecRevealObserve === 'function') window.gtecRevealObserve(el);
+                        else el.classList.add('visible');
+                    });
+                }
+            }
+
             const listSeason = season || lastSeason;
             if (listSeason) {
                 const { data: roundEvents } = await sb.from('events')
@@ -1476,6 +1547,67 @@
                                    'eight','nine','ten','eleven','twelve'];
                     const word = k => WORDS[k] || String(k);
                     const Word = k => { const w = word(k); return w.charAt(0).toUpperCase() + w.slice(1); };
+
+                    /* The figures beside the pillars. They were season
+                       one's, typed in: eight rounds, fifty-two hours, and
+                       a maximum of twenty-seven points a race. They now
+                       come from the season on show.
+
+                       The fourth one changes meaning with the format. In
+                       a sprint season the useful number is that a round
+                       is two races; a points maximum would need both
+                       tables and says less. */
+                    const anySprintRound = byRound.some(g => g.races.some(e => e.kind === 'sprint'));
+                    const allRaces = byRound.flatMap(g => g.races);
+                    const totalHours = allRaces.reduce((t, e) => t + (Number(e.duration_hours) || 0), 0);
+                    const setStat = (id, value, suffix) => {
+                        const el = document.getElementById(id);
+                        if (!el) return;
+                        // data-count drives the count-up animation, so both
+                        // have to agree or the number lands on the old one.
+                        if (typeof value === 'number') {
+                            el.dataset.count = String(value);
+                            if (suffix != null) el.dataset.suffix = suffix; else delete el.dataset.suffix;
+                            el.textContent = value + (suffix || '');
+                        } else {
+                            delete el.dataset.count;
+                            el.textContent = value;
+                        }
+                    };
+                    setStat('stat-rounds', n);
+                    setStat('stat-hours', Math.round(totalHours), 'h');
+                    if (anySprintRound) {
+                        setStat('stat-fourth', 2, '');
+                        const lbl = document.getElementById('stat-fourth-label');
+                        if (lbl) lbl.textContent = 'Races / Round';
+                    }
+
+                    /* The round-length pillar. It promised six hours
+                       minimum and named Le Mans as the eight hour finale,
+                       which was season one. */
+                    const featureHours = byRound
+                        .map(g => Number((g.races.find(e => e.kind !== 'sprint') || g.races[0]).duration_hours) || 0)
+                        .filter(Boolean);
+                    if (featureHours.length) {
+                        const lo = Math.min(...featureHours), hi = Math.max(...featureHours);
+                        const t = document.getElementById('pillar-length-title');
+                        const dsc = document.getElementById('pillar-length-desc');
+                        if (t) t.textContent = lo === hi ? `${Word(lo)} Hours A Round` : `${Word(lo)} To ${Word(hi)} Hours`;
+                        if (dsc) {
+                            // The LAST of the long ones, not the first: a
+                            // season's longest race is usually its finale,
+                            // and that is the one worth naming.
+                            const longest = [...byRound].reverse().find(g =>
+                                Number((g.races.find(e => e.kind !== 'sprint') || g.races[0]).duration_hours) === hi);
+                            const where = longest
+                                ? (longest.races.find(e => e.kind !== 'sprint') || longest.races[0]).circuit_name
+                                : '';
+                            dsc.textContent = lo === hi
+                                ? `Every round is real endurance. ${Word(lo)} hours of it, every time out.`
+                                : `Every round is real endurance. ${Word(lo)} hours as standard, and ${word(hi)} at the long ones${where ? ` like ${where}` : ''}.`;
+                        }
+                    }
+
                     // "One rounds across one countries" is the kind of thing
                     // a part-entered calendar produces, so count the nouns.
                     const many = (k, one, lots) => `${word(k)} ${k === 1 ? one : lots}`;
