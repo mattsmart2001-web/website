@@ -1067,7 +1067,7 @@
 
     <!-- Edit profile -->
     <!-- A free agent chooses who they race for and which of that marque's
-         Gr.3 cars they run, and only between seasons. Drivers in a team
+         Gr.3 cars they run, until the season has its first race. Drivers in a team
          never see this: the team decides both, and the team card above
          already says what they are. -->
     <div class="card" id="card-my-car" style="display:none">
@@ -1943,7 +1943,8 @@ async function revokeLiveTimingCode() {
 }
 
 
-// A free agent's own marque and car. Open only between seasons, the
+// A free agent's own marque and car. Open until the season's first
+// race, the
 // same window that governs team moves: once a season is active the grid
 // is set and an admin makes any change. Enforced in the database by
 // 215, so this is the courtesy of not offering what would be refused.
@@ -1974,7 +1975,7 @@ async function loadMyCar(driver) {
     document.getElementById('btn-save-car').style.display = open ? '' : 'none';
     document.getElementById('my-car-hint').textContent = open
         ? 'Choose who you race for and which of their Gr.3 cars you run. Locked in once the new season starts.'
-        : 'Manufacturer and car changes are open between seasons. Ask an admin if you need to change either now.';
+        : 'Manufacturer and car changes close when the season has its first race. Ask an admin if you need to change either now.';
 
     document.getElementById('card-my-car').style.display = '';
 }
@@ -3225,7 +3226,7 @@ async function leaveTeam() {
     }
 }
 
-// The marque a team runs. Theirs to choose between seasons, locked
+// The marque a team runs. Theirs to choose until the season's first race, locked
 // once one is active, because changing it mid-season would rewrite what
 // every driver on the team is shown as racing: the trigger from 11
 // syncs a driver's manufacturer to their team's. Enforced in the
@@ -3255,7 +3256,7 @@ async function loadTeamManufacturerPicker(team) {
     if (hint) {
         hint.textContent = open
             ? 'Every driver on the team races this marque. Locked in once the new season starts.'
-            : 'Manufacturer and car changes are open between seasons. Ask an admin if you need to change either now.';
+            : 'Manufacturer and car changes close when the season has its first race. Ask an admin if you need to change either now.';
     }
 }
 
