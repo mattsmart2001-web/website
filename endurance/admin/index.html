@@ -1444,34 +1444,68 @@ function copyObsDriverLink() {
    served. None of these touch entries or splits. Taking the driver out
    of the round is a deliberate act admin performs in the Splits panel,
    so nobody is ever removed from a race by a side effect. */
-async function recordBan(driverId, driverName, round) {
+async function recordBan(driverId, driverName, round, after) {
     const { data: season } = await sb.from('seasons').select('id').eq('is_active', true).maybeSingle();
     if (!season) { toast('No active season.', 'error'); return; }
     const r = prompt(`Which round does ${driverName} sit out?`, round || '');
     const n = parseInt(r, 10);
     if (!Number.isInteger(n)) return;
+
+    // Both races of the round: the ban is a round, not a race.
+    const { data: evs } = await sb.from('events')
+        .select('id, name').eq('season_id', season.id).eq('round', n);
+    if (!evs?.length) { toast(`Season has no Round ${n}.`, 'error'); return; }
+
     const note = prompt('Note (optional) — what it was for:', '') || null;
     const { error } = await sb.from('driver_round_bans')
         .insert({ driver_id: driverId, season_id: season.id, round: n, note });
     if (error) { toast(error.message, 'error'); return; }
-    toast(`${driverName} is down to sit out Round ${n}. Remove them from that round's entries yourself.`, 'success');
-    renderDashboard();
+
+    /* Make the ban bite through the machinery that already exists.
+       An absence is what registering entries skips on (88), and an
+       admin-set one carries a reason (132), so this takes the driver
+       out of both races of the round rather than leaving admin to
+       remember. Still an explicit act: nothing happened until this
+       button was pressed. */
+    const { error: absErr } = await sb.from('driver_event_absences').upsert(
+        evs.map(e => ({ driver_id: driverId, event_id: e.id,
+                        reason: `Three strikes - round ban${note ? ' - ' + note : ''}` })),
+        { onConflict: 'driver_id,event_id' });
+
+    toast(absErr
+        ? `Ban recorded, but could not mark them absent: ${absErr.message}`
+        : `${driverName} sits out Round ${n}. Taken out of both races, so registering entries will skip them.`,
+        absErr ? 'error' : 'success');
+    if (after === 'health') renderHealthCheck(); else renderDashboard();
 }
 
-async function markBanServed(banId, driverName) {
-    if (!confirm(`Has ${driverName} sat their round out?\n\nThis wipes their strikes back to zero.`)) return;
+async function markBanServed(banId, driverName, after) {
+    if (!confirm(`Has ${driverName} sat their round out?\n\nThis wipes their strikes back to zero. The absence stays on the record.`)) return;
     const { error } = await sb.from('driver_round_bans').update({ served: true }).eq('id', banId);
     if (error) { toast(error.message, 'error'); return; }
     toast(`${driverName}'s slate is wiped.`, 'success');
-    renderDashboard();
+    if (after === 'health') renderHealthCheck(); else renderDashboard();
 }
 
-async function cancelBan(banId, driverName) {
-    if (!confirm(`Call off ${driverName}'s ban?\n\nTheir strikes stay exactly as they are, so they will still show as owing a round.`)) return;
+async function cancelBan(banId, driverId, driverName, round, after) {
+    if (!confirm(`Call off ${driverName}'s ban?\n\nThey go back into Round ${round}, and their strikes stay exactly as they are, so they will still show as owing a round.`)) return;
+    const { data: season } = await sb.from('seasons').select('id').eq('is_active', true).maybeSingle();
     const { error } = await sb.from('driver_round_bans').delete().eq('id', banId);
     if (error) { toast(error.message, 'error'); return; }
-    toast('Ban called off.', 'success');
-    renderDashboard();
+    // Put them back in the round, but only the absence this ban added:
+    // matched on the reason, so a self-flagged absence is left alone.
+    if (season) {
+        const { data: evs } = await sb.from('events')
+            .select('id').eq('season_id', season.id).eq('round', round);
+        if (evs?.length) {
+            await sb.from('driver_event_absences').delete()
+                .eq('driver_id', driverId)
+                .in('event_id', evs.map(e => e.id))
+                .like('reason', 'Three strikes - round ban%');
+        }
+    }
+    toast(`Ban called off. ${driverName} is back in Round ${round}.`, 'success');
+    if (after === 'health') renderHealthCheck(); else renderDashboard();
 }
 
 function formatBytes(bytes) {
@@ -1536,7 +1570,7 @@ async function renderDashboard() {
                         : '<span class="td-muted">Racing</span>';
                 const action = pend
                     ? `<button class="btn-icon" title="They have sat the round out. Wipes their strikes to zero." onclick="markBanServed('${pend.id}','${esc(r.driver_name)}')">Mark Served</button>
-                       <button class="btn-icon danger" title="Call the ban off and leave their strikes where they are" onclick="cancelBan('${pend.id}','${esc(r.driver_name)}')">Cancel</button>`
+                       <button class="btn-icon danger" title="Call the ban off, put them back in the round, and leave their strikes where they are" onclick="cancelBan('${pend.id}','${r.driver_id}','${esc(r.driver_name)}',${pend.round})">Cancel</button>`
                     : r.ban_due
                         ? `<button class="btn btn-primary" onclick="recordBan('${r.driver_id}','${esc(r.driver_name)}',${r.ban_round ?? 'null'})">Record Ban</button>`
                         : '';
@@ -1550,7 +1584,7 @@ async function renderDashboard() {
             }).join('')}
             </tbody></table>
             <div style="font-size:0.78rem;color:var(--muted);margin-top:0.85rem;line-height:1.6">
-                A warning is a strike, three means a round missed, two clean rounds take one back off. Nothing is removed from a race automatically: record the ban, take them out of the entries yourself, then mark it served once the round has gone by, which wipes their strikes.
+                A warning is a strike, three means a round missed, two clean rounds take one back off. Record Ban marks them absent from both races of that round, so registering entries skips them. Mark it served once the round has gone by and their strikes go back to zero.
             </div>
         </div>` : '';
 
@@ -12230,6 +12264,19 @@ function hcToggle(header) {
 
 async function renderHealthCheck() {
     const content = document.getElementById('content');
+    /* Three strikes (237). This belongs here rather than only on the
+       dashboard: the Health Check is the page admin opens to find out
+       what needs doing, and a round somebody owes is exactly that. */
+    const [{ data: strikeBoard }, { data: hcSeason }] = await Promise.all([
+        sb.rpc('season_strike_board', {}),
+        sb.from('seasons').select('id').eq('is_active', true).maybeSingle(),
+    ]);
+    const hcStrikes = strikeBoard || [];
+    const hcPending = hcSeason
+        ? (await sb.from('driver_round_bans')
+             .select('id, driver_id, round, note').eq('season_id', hcSeason.id).eq('served', false)).data || []
+        : [];
+    const hcPendBy = Object.fromEntries(hcPending.map(b => [b.driver_id, b]));
     try { const raw = localStorage.getItem('gtec_hc_open'); const a = raw ? JSON.parse(raw) : null; _hcOpenKeys = new Set(Array.isArray(a) ? a : []); } catch (e) { _hcOpenKeys = new Set(); }
 
     // Fetch solo drivers (claimed, no team)
@@ -12647,6 +12694,37 @@ async function renderHealthCheck() {
                 </div>
             </div>`).join('');
 
+    /* Strike rows for the Health Check. Wheels as little dots, because
+       at this size the artwork would be a smudge. */
+    const hcWheels = n => [1,2,3].map(i =>
+        `<span style="display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:3px;background:${i <= n ? (n >= 3 ? '#f87171' : 'var(--gold)') : 'rgba(255,255,255,0.12)'}"></span>`).join('');
+    const hcStrikeRows = hcStrikes.map(r => {
+        const pend = hcPendBy[r.driver_id];
+        const standing = pend
+            ? `<span class="badge badge-gold">Sitting out Round ${pend.round}</span>`
+            : r.ban_due
+                ? `<span class="badge" style="background:rgba(248,113,113,0.15);color:#fca5a5;border:1px solid rgba(248,113,113,0.35)">Owes Round ${r.ban_round ?? '?'}</span>`
+                : `<span class="td-muted" style="font-size:0.8rem">${r.clean_streak === 1 ? 'One clean round banked' : 'Racing'}</span>`;
+        const action = pend
+            ? `<button class="btn-icon" title="They have sat the round out. Wipes their strikes to zero." onclick="markBanServed('${pend.id}','${esc(r.driver_name)}','health')">Mark Served</button>
+               <button class="btn-icon danger" title="Call the ban off, put them back in the round, and leave their strikes where they are" onclick="cancelBan('${pend.id}','${r.driver_id}','${esc(r.driver_name)}',${pend.round},'health')">Cancel</button>`
+            : r.ban_due
+                ? `<button class="btn btn-primary" onclick="recordBan('${r.driver_id}','${esc(r.driver_name)}',${r.ban_round ?? 'null'},'health')">Record Ban</button>`
+                : '';
+        return `<div class="hc-driver-card">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;flex-wrap:wrap">
+                <div>
+                    <div style="font-weight:600">${esc(r.driver_name)}</div>
+                    <div style="font-size:0.8rem;color:var(--muted);margin-top:0.2rem">
+                        ${hcWheels(r.strikes)} <span style="margin-left:0.25rem">${r.strikes} of 3</span>
+                    </div>
+                </div>
+                <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap">${standing}${action}</div>
+            </div>
+        </div>`;
+    }).join('');
+    const hcOwing = hcStrikes.filter(r => r.ban_due && !hcPendBy[r.driver_id]).length;
+
     // Each section is a collapsible accordion. Default: open when it needs
     // attention (a warn/critical section with a non-zero count), collapsed
     // otherwise (nothing to action, or a purely informational section) — so
@@ -12794,6 +12872,7 @@ async function renderHealthCheck() {
             </div>
 
             <div class="hc-grid-2">
+                ${hcSection(hcOwing ? 'critical' : 'warn', 'Strikes', 'A warning is a strike. Three means a round missed, two clean rounds take one back off', hcStrikes.length, hcStrikeRows || '<div style="color:var(--muted);font-size:0.85rem">Nobody is carrying a strike.</div>')}
                 ${hcSection('warn', 'No-Show Watch', 'Missed 2 or more of the last 5 races without flagging it (reg 6.4)', noShowCount, noShowRows)}
                 ${hcSection('warn', 'No-Shows by Round', 'Holes in the grid per completed round', nsSeasonTotal, roundNoShowRows)}
             </div>
