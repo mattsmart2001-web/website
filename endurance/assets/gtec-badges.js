@@ -86,6 +86,48 @@
             ],
         },
         {
+            // Sprint wins are their own ladder because they are not in
+            // the Victories one: 228 settled that a profile's race wins
+            // count features, with the sprint paying into the Sprint Cup
+            // instead. Without this a driver could win every sprint of a
+            // season and the cabinet would show nothing for it.
+            key: 'sprints',
+            title: 'Sprints',
+            type: 'threshold',
+            stat: 'sprintWins',
+            statLabel: 'sprint wins',
+            badges: [
+                { key: 'sprint_master',     name: 'Sprint Master',     icon: '/endurance/assets/badges/sprint_master.png',     threshold: 10, blurb: 'Win 10 sprints' },
+                { key: 'sprint_specialist', name: 'Sprint Specialist', icon: '/endurance/assets/badges/sprint_specialist.png', threshold:  3, blurb: 'Win 3 sprints'  },
+                { key: 'sprint_winner',     name: 'Sprint Winner',     icon: '/endurance/assets/badges/sprint_winner.png',     threshold:  1, blurb: 'Win a sprint'    },
+            ],
+        },
+        {
+            /* One-off achievements. Not a ladder and not a set: each is
+               its own thing, done or not done, so they get a type of
+               their own rather than being bent into a threshold with an
+               infinite target. */
+            key: 'feats',
+            title: 'Feats',
+            type: 'feat',
+            badges: [
+                { key: 'perfect_round',   name: 'Perfect Round',       icon: '/endurance/assets/badges/perfect_round.png', blurb: 'Sprint pole, sprint win and feature win in the same round',
+                  evalFn: s => (s.perfectRounds || 0) > 0 },
+                { key: 'the_double',      name: 'The Double',          icon: '/endurance/assets/badges/the_double.png',    blurb: 'Win the sprint and the feature in the same round',
+                  evalFn: s => (s.doubles || 0) > 0 },
+                { key: 'hat_trick',       name: 'Hat Trick',           icon: '/endurance/assets/badges/hat_trick.png',     blurb: 'Pole, win and fastest lap in the same race',
+                  evalFn: s => (s.hatTricks || 0) > 0 },
+                { key: 'sprint_cup',      name: 'Sprint Cup Champion', icon: '/endurance/assets/badges/sprint_cup.png',    blurb: 'Finish a season top of the Sprint Cup',
+                  evalFn: s => (s.sprintCupTitles || 0) > 0 },
+                { key: 'sprint_pole',     name: 'Sprint Pole',         icon: '/endurance/assets/badges/sprint_pole.png',   blurb: 'Take pole for a sprint',
+                  evalFn: s => (s.sprintPoles || 0) > 0 },
+                { key: 'top_split',       name: 'Top Split',           icon: '/endurance/assets/badges/top_split.png',     blurb: 'Line up in Split 1',
+                  evalFn: s => !!s.topSplit },
+                { key: 'been_here_before',name: 'Been Here Before',    icon: '/endurance/assets/badges/been_here_before.png', blurb: 'Race the same circuit in two different seasons',
+                  evalFn: s => !!s.repeatCircuit },
+            ],
+        },
+        {
             key: 'titles',
             title: 'Titles',
             type: 'season',
@@ -133,6 +175,10 @@
                   evalFn: s => !!(s.secretBadges || {}).last_to_first },
                 { key: 'mr_consistent',       name: 'Mr Consistent',       icon: '/endurance/assets/badges/mr_consistent.png',       blurb: 'Finish top 10 in 5 consecutive races',
                   evalFn: s => !!(s.secretBadges || {}).mr_consistent },
+                { key: 'jekyll_and_hyde',     name: 'Jekyll and Hyde',     icon: '/endurance/assets/badges/jekyll_and_hyde.png',     blurb: 'Win one race of a round and fail to finish the other',
+                  evalFn: s => !!(s.secretBadges || {}).jekyll_and_hyde },
+                { key: 'bridesmaid',          name: 'Always the Bridesmaid', icon: '/endurance/assets/badges/bridesmaid.png',        blurb: 'Three second places and never a win',
+                  evalFn: s => !!(s.secretBadges || {}).bridesmaid },
                 { key: 'ghost',               name: 'Ghost',               icon: '/endurance/assets/badges/ghost.png',               blurb: 'Consistently absent from the grid',
                   evalFn: s => !!(s.secretBadges || {}).ghost },
             ],
@@ -305,9 +351,34 @@
             if (cat.type === 'match')     return renderMatchSection(cat, stats);
             if (cat.type === 'season')    return renderSeasonSection(cat, stats);
             if (cat.type === 'secret')    return renderSecretSection(cat, stats);
+            if (cat.type === 'feat')      return renderFeatSection(cat, stats);
             if (cat.type === 'role')      return renderRoleSection(cat, stats);
             return '';
         }).join('');
+    }
+
+    /** One-off achievements: each is done or not, with no ladder to
+     *  climb and no set to complete, so there is no progress ring and
+     *  no "x to go" footer, only how many of them have been pulled off. */
+    function renderFeatSection(cat, stats) {
+        let earned = 0;
+        const cards = cat.badges.map(b => {
+            const won = badgeIsEarned(cat, b, stats);
+            if (won) earned++;
+            return won ? badgeIcon(b) : badgeIcon(b, { locked: true });
+        }).join('');
+        const total = cat.badges.length;
+        const footer = earned === 0
+            ? `<div class="gtec-badge-next">No feats yet. They are all one-offs, so any race could do it.</div>`
+            : earned === total
+                ? `<div class="gtec-badge-next">Every feat pulled off. Nothing left to prove.</div>`
+                : `<div class="gtec-badge-next">🏁 <strong>${earned} / ${total}</strong> feats</div>`;
+        return `
+            <div class="gtec-badge-section">
+                <div class="gtec-badge-section-title">${cat.title}</div>
+                <div class="gtec-badge-grid">${cards}</div>
+                ${footer}
+            </div>`;
     }
 
     function renderSecretSection(cat, stats) {
@@ -491,10 +562,13 @@
         const circuits = byKey('circuits');
         const titles   = byKey('titles');
         const secrets  = byKey('secrets');
+        const sprints  = byKey('sprints');
+        const feats    = byKey('feats');
 
         const ladders = [
             career    ? cabLadder(career, stats, 'Career')       : '',
             wins      ? cabLadder(wins, stats, 'Victories')      : '',
+            sprints   ? cabLadder(sprints, stats, 'Sprints')     : '',
             community ? cabLadder(community, stats, 'Hosting')   : '',
         ].filter(Boolean).join('');
 
@@ -530,15 +604,18 @@
         const bestTitle  = titles    ? titles.badges.find(b => badgeIsEarned(titles, b, stats))     : null;
         const titleList  = bestTitle ? [bestTitle] : [];
         const secretList = secrets   ? secrets.badges.filter(b => badgeIsEarned(secrets, b, stats)) : [];
+        const featList   = feats     ? feats.badges.filter(b => badgeIsEarned(feats, b, stats))     : [];
 
         // A driver who has earned nothing yet gets no cabinet at all,
         // rather than a case of empty shelves.
-        if (!ladders && !circuitsDone && !honours.length && !titleList.length && !secretList.length) return '';
+        if (!ladders && !circuitsDone && !honours.length && !titleList.length
+            && !secretList.length && !featList.length) return '';
 
         const tiles = list => `<div class="gtec-cab-tiles">${list.map(cabTile).join('')}</div>`;
         const shelves =
             cabShelf('Progress', '', ladders ? `<div class="gtec-cab-ladders">${ladders}</div>` : '') +
             cabShelf('Circuits', circuitMeta, circuitBody + capstone) +
+            cabShelf('Feats', featList.length ? String(featList.length) : '', featList.length ? tiles(featList) : '') +
             cabShelf('Titles', '', titleList.length ? tiles(titleList) : '') +
             cabShelf('Honours', '', honours.length ? tiles(honours) : '') +
             cabShelf('Rare finds', secretList.length ? String(secretList.length) : '', secretList.length ? tiles(secretList) : '');

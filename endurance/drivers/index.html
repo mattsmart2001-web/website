@@ -2044,11 +2044,66 @@ async function showProfile() {
     // Badge cabinet sits below the season stakes rather than up in the
     // header: it's a career trophy case, so it shouldn't push the stats
     // and the current championship picture down the page.
+    /* Sprint and one-off feats, all read off the history already
+       fetched above rather than asking for anything new.
+
+       A round is keyed by season year and round number together,
+       because round numbers restart every season. */
+    const classified = r => (r.status || 'classified') === 'classified';
+    const evOf  = r => r.results?.events || {};
+    const isSprint = r => evOf(r).kind === 'sprint';
+
+    const sprintWins  = rawHistory.filter(r => isSprint(r) && classified(r) && r.finish_position === 1).length;
+    const sprintPoles = rawHistory.filter(r => isSprint(r) && r.pole_point).length;
+    // A hat trick is all three on the same result row: pole, win, fastest lap.
+    const hatTricks   = rawHistory.filter(r => classified(r) && r.finish_position === 1
+                                            && r.pole_point && r.fastest_lap_point).length;
+    const topSplit    = rawHistory.some(r => r.results?.entries?.lobby_number === 1);
+
+    // The same circuit in two different seasons. A repeat visit earns
+    // nothing from the circuit badges, which are once-only by design.
+    const seasonsByCircuit = {};
+    rawHistory.filter(classified).forEach(r => {
+        const ev = evOf(r); const c = (ev.circuit_name || '').toLowerCase();
+        if (!c || ev.seasons?.year == null) return;
+        (seasonsByCircuit[c] = seasonsByCircuit[c] || new Set()).add(ev.seasons.year);
+    });
+    const repeatCircuit = Object.values(seasonsByCircuit).some(s => s.size > 1);
+
+    // Win both races of a round; and the clean sweep, which adds the
+    // sprint pole to it.
+    const byRoundResults = {};
+    rawHistory.forEach(r => {
+        const ev = evOf(r);
+        if (ev.round == null) return;
+        const k = `${ev.seasons?.year ?? ''}|${ev.round}`;
+        (byRoundResults[k] = byRoundResults[k] || []).push(r);
+    });
+    let doubles = 0, perfectRounds = 0;
+    Object.values(byRoundResults).forEach(list => {
+        const sp = list.find(isSprint);
+        const ft = list.find(r => !isSprint(r));
+        if (!sp || !ft) return;
+        const wonBoth = classified(sp) && sp.finish_position === 1
+                     && classified(ft) && ft.finish_position === 1;
+        if (!wonBoth) return;
+        doubles++;
+        if (sp.pole_point) perfectRounds++;
+    });
+
+    // Only a finished season can crown a Sprint Cup champion; leading
+    // one in progress is not a title.
+    const activeYears = new Set((_seasonsList || []).filter(s => s.is_active).map(s => s.year));
+    const sprintCupTitles = Object.entries(sprintBySeason)
+        .filter(([year, v]) => v.pos === 1 && !activeYears.has(Number(year))).length;
+
     const cabinetInner = window.renderBadgeCabinet ? window.renderBadgeCabinet({
         starts: totals.races,
         wins: totals.wins,
         completedCircuits,
         seasonFinishes,
+        sprintWins, sprintPoles, doubles, perfectRounds, sprintCupTitles,
+        hatTricks, repeatCircuit, topSplit,
         secretBadges,
         manualBadges: Array.isArray(driver.manual_badges) ? driver.manual_badges : [],
         hostCount,

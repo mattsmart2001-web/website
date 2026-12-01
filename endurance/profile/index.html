@@ -2579,8 +2579,11 @@ async function loadBadges(driverId) {
     // public profile uses for the strip.
     const [{ data: stats }, { data: circuitRows }, { data: seasons }, { data: allStandings }, { data: secretBadges }, { data: driverRow }, { count: hostCount }, { count: streamLinkCount }] = await Promise.all([
         sb.from('driver_career_stats').select('starts, wins').eq('driver_id', driverId).maybeSingle(),
+        // One pass over this driver's results feeds the circuit list and
+        // every sprint and feat badge below, so none of them costs a
+        // query of its own.
         sb.from('result_drivers')
-            .select('status, results(events(circuit_name))')
+            .select('status, finish_position, pole_point, fastest_lap_point, results(entries(lobby_number), events(round, kind, circuit_name, seasons(year)))')
             .eq('driver_id', driverId),
         sb.from('seasons').select('id, year, is_active'),
         sb.from('driver_standings').select('driver_id, season_id, points, races'),
@@ -2616,12 +2619,64 @@ async function loadBadges(driverId) {
     const _firstSeasonId = (seasons || []).slice().sort((a, b) => (a.year || 0) - (b.year || 0))[0]?.id;
     const foundingMember = !!_firstSeasonId && (allStandings || []).some(r => r.driver_id === driverId && r.season_id === _firstSeasonId && Number(r.races) > 0);
 
+    /* Sprint and feat badges, off the rows already fetched. Same rules
+       as the public profile: a round is keyed by season and round
+       together, since round numbers restart each season, and only a
+       finished season can crown a Sprint Cup champion. */
+    const cls   = r => (r.status || 'classified') === 'classified';
+    const evOf  = r => r.results?.events || {};
+    const isSpr = r => evOf(r).kind === 'sprint';
+    const rows  = circuitRows || [];
+
+    const sprintWins  = rows.filter(r => isSpr(r) && cls(r) && r.finish_position === 1).length;
+    const sprintPoles = rows.filter(r => isSpr(r) && r.pole_point).length;
+    const hatTricks   = rows.filter(r => cls(r) && r.finish_position === 1 && r.pole_point && r.fastest_lap_point).length;
+    const topSplit    = rows.some(r => r.results?.entries?.lobby_number === 1);
+
+    const yearsByCircuit = {};
+    rows.filter(cls).forEach(r => {
+        const ev = evOf(r); const c = (ev.circuit_name || '').toLowerCase();
+        if (!c || ev.seasons?.year == null) return;
+        (yearsByCircuit[c] = yearsByCircuit[c] || new Set()).add(ev.seasons.year);
+    });
+    const repeatCircuit = Object.values(yearsByCircuit).some(s => s.size > 1);
+
+    const roundRows = {};
+    rows.forEach(r => {
+        const ev = evOf(r);
+        if (ev.round == null) return;
+        const k = `${ev.seasons?.year ?? ''}|${ev.round}`;
+        (roundRows[k] = roundRows[k] || []).push(r);
+    });
+    let doubles = 0, perfectRounds = 0;
+    Object.values(roundRows).forEach(list => {
+        const sp = list.find(isSpr), ft = list.find(r => !isSpr(r));
+        if (!sp || !ft) return;
+        if (!(cls(sp) && sp.finish_position === 1 && cls(ft) && ft.finish_position === 1)) return;
+        doubles++;
+        if (sp.pole_point) perfectRounds++;
+    });
+
+    let sprintCupTitles = 0;
+    const { data: myCup } = await sb.from('sprint_cup_standings')
+        .select('season_id, season_year, points').eq('driver_id', driverId);
+    const liveYears = new Set((seasons || []).filter(s => s.is_active).map(s => s.year));
+    for (const row of (myCup || [])) {
+        if (liveYears.has(row.season_year)) continue;
+        const { count: ahead } = await sb.from('sprint_cup_standings')
+            .select('driver_id', { count: 'exact', head: true })
+            .eq('season_id', row.season_id).gt('points', row.points);
+        if ((ahead || 0) === 0) sprintCupTitles++;
+    }
+
     if (!window.renderBadgeGrid) return;
     document.getElementById('badges-grid').innerHTML = window.renderBadgeGrid({
         starts: Number(stats?.starts) || 0,
         wins:   Number(stats?.wins)   || 0,
         completedCircuits,
         seasonFinishes,
+        sprintWins, sprintPoles, doubles, perfectRounds, sprintCupTitles,
+        hatTricks, repeatCircuit, topSplit,
         secretBadges: secretBadges || {},
         manualBadges: Array.isArray(driverRow?.manual_badges) ? driverRow.manual_badges : [],
         hostCount: hostCount || 0,
