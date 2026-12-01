@@ -548,6 +548,11 @@
             letter-spacing: 0.04em;
             text-transform: uppercase;
             margin: 0 0 0.6rem;
+            /* Balance keeps a two line title from leaving one orphan
+               word on the second line. "One-Make" is written with a
+               non-breaking hyphen so it cannot split into "ONE-" and
+               "MAKE" across the break. */
+            text-wrap: balance;
         }
         .pillar-desc {
             color: var(--muted);
@@ -978,13 +983,13 @@
         <div class="format-grid">
             <div class="pillar reveal reveal-delay-1">
                 <div class="pillar-num">01</div>
-                <h3 class="pillar-title">Gr.3 Only</h3>
-                <p class="pillar-desc">One class of car, no balance-of-performance arguments. Drivers and teams choose their weapon, then live with it.</p>
+                <h3 class="pillar-title" id="pillar-class-title">Gr.3 Racing</h3>
+                <p class="pillar-desc" id="pillar-class-desc">One class of car, with Balance of Performance on so the field stays level. Drivers and teams choose their weapon, then live with it.</p>
             </div>
             <div class="pillar reveal reveal-delay-2">
                 <div class="pillar-num">02</div>
-                <h3 class="pillar-title">Teams of 2</h3>
-                <p class="pillar-desc">Two-driver line-ups for every race. Stints, fatigue, and strategy all count.</p>
+                <h3 class="pillar-title">Pairs or Solo</h3>
+                <p class="pillar-desc">Share the car with a team mate, or take the whole race on yourself. Stints, fatigue and strategy count either way.</p>
             </div>
             <div class="pillar reveal reveal-delay-3">
                 <div class="pillar-num">03</div>
@@ -1468,7 +1473,7 @@
             const listSeason = season || lastSeason;
             if (listSeason) {
                 const { data: roundEvents } = await sb.from('events')
-                    .select('round, name, kind, circuit_name, circuit_country, duration_hours, lap_limit, starts_at')
+                    .select('round, name, kind, circuit_name, circuit_country, duration_hours, lap_limit, starts_at, spec_car')
                     .eq('season_id', listSeason.id)
                     .neq('status', 'cancelled')
                     .order('round');
@@ -1609,6 +1614,19 @@
                                 ? `Every round is real endurance. ${Word(lo)} hours of it, every time out.`
                                 : `Every round is real endurance. ${Word(lo)} hours as standard, and ${word(hi)} at the long ones${where ? ` like ${where}` : ''}.`;
                         }
+                    }
+
+                    /* The car pillar. "Gr.3 Only" stopped being true the
+                       moment a round held a one-make sprint alongside the
+                       Gr.3 feature, so the card says whichever the season
+                       actually runs. A spec_car still reading TBC counts:
+                       the sprint is a one-make whether or not the car has
+                       been named yet. */
+                    if (allRaces.some(e => e.kind === 'sprint' && String(e.spec_car || '').trim())) {
+                        const ct = document.getElementById('pillar-class-title');
+                        const cd = document.getElementById('pillar-class-desc');
+                        if (ct) ct.textContent = 'Gr.3 And A One‑Make';
+                        if (cd) cd.textContent = 'The feature is your own Gr.3 car, the one your manufacturer runs all season. The sprint puts everybody in the same car instead, so nobody buys an advantage.';
                     }
 
                     // "One rounds across one countries" is the kind of thing
