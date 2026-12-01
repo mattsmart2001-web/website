@@ -98,7 +98,7 @@ Change line 11:
 
 Need help? Contact via:
 - Website: https://sparkstheory.co.uk
-- Email: sparks@sparkstheory.co.uk
+- Email: matt@sparkstheory.co.uk
 - Twitter: @SparksTheory
 
 ## Credits
