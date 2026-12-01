@@ -2110,14 +2110,39 @@ async function showProfile() {
     // each event, with promotion / relegation arrows between stops. Only
     // shown once a driver has actually raced two or more rounds. Sort by
     // round number (always present) rather than starts_at (which may not be).
-    const splitJourney = rawHistory
+    /* One stop per ROUND, not per race.
+
+       A driver is in one split for the night: the feature's entries are
+       copied from the sprint's, so a season two round would otherwise
+       put two identical points on the journey, draw twenty stops for a
+       ten round season, and halve how much a real promotion stands out
+       against the flat step between a round's own two races.
+
+       The feature is the stop, because it is the race the round is
+       named for. A round with only a sprint result so far still counts,
+       so the journey is current on the night rather than waiting for
+       the feature to be entered. */
+    const journeyByRound = new Map();
+    rawHistory
         .filter(r => r.results?.events?.round != null && r.results?.entries?.lobby_number != null)
-        .sort((a, b) => (a.results.events.round ?? 0) - (b.results.events.round ?? 0))
-        .map(r => ({
-            circuit: r.results.events.circuit_name || r.results.events.name || 'Round',
-            round:   r.results.events.round,
-            split:   r.results.entries.lobby_number,
-        }));
+        .forEach(r => {
+            const ev = r.results.events;
+            const key = `${ev.seasons?.year ?? ''}|${ev.round}`;
+            const isFeature = ev.kind !== 'sprint';
+            const held = journeyByRound.get(key);
+            if (held && !isFeature) return;          // keep the feature over the sprint
+            journeyByRound.set(key, {
+                circuit: ev.circuit_name || String(ev.name || '').replace(/\s*[\u00b7\u2013\u2014-]\s*Sprint\s*$/i, '') || 'Round',
+                round:   ev.round,
+                year:    ev.seasons?.year ?? 0,
+                split:   r.results.entries.lobby_number,
+            });
+        });
+    // Season first, then round: round numbers restart each year, so
+    // sorting on the round alone would thread last season's late rounds
+    // in among this season's early ones.
+    const splitJourney = [...journeyByRound.values()]
+        .sort((a, b) => (a.year - b.year) || (a.round - b.round));
 
     // Draw the journey as an animated trajectory: split number over rounds,
     // best split (lowest number) at the top, so climbing the grid literally
