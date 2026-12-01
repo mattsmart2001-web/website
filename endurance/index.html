@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="GTEC is the team-based Gran Turismo 7 (GT7) endurance racing league and championship: multi-split racing across the world's greatest circuits (Spa, Monza, Suzuka, Bathurst, Daytona, Interlagos, Nordschleife, Le Mans) with full stewarding, live championship standings, driver ratings and race reports. Join the GT7 endurance league. Season launches July 2026.">
+<meta name="description" content="GTEC is the team-based Gran Turismo 7 (GT7) endurance racing league and championship: multi-split racing on real endurance circuits, where every round is a one-make sprint that sets the grid and then the endurance feature. Full stewarding, live championship standings, driver ratings and race reports. Join the GT7 endurance league.">
     <meta name="keywords" content="GT7 league, GT7 racing league, Gran Turismo 7 league, GT7 endurance league, GTEC, GT7 endurance championship, Gran Turismo 7 endurance championship, GT7 racing series, sim racing league">
     <meta name="robots" content="index, follow, max-image-preview:large">
     <meta name="theme-color" content="#0a0e15">
@@ -25,16 +25,20 @@
     <meta property="og:type"        content="website">
     <meta property="og:site_name"   content="GTEC">
     <meta property="og:title"       content="GTEC: GT7 Endurance Racing League &amp; Championship">
-    <meta property="og:description" content="The team-based Gran Turismo 7 endurance championship. Multi-split racing on the world's greatest circuits with full stewarding, live standings and driver ratings. Season 1 launches July 2026.">
+<meta property="og:description" content="The team-based Gran Turismo 7 endurance championship. A one-make sprint sets the grid, then the endurance feature. Multi-split racing on real circuits, with full stewarding, live standings and driver ratings.">
     <meta property="og:image"       content="https://sparkstheory.co.uk/endurance/assets/og-card.png">
     <meta property="og:url"         content="https://sparkstheory.co.uk/endurance/">
     <meta name="twitter:card"        content="summary_large_image">
     <meta name="twitter:title"       content="GTEC: GT7 Endurance Racing League &amp; Championship">
-    <meta name="twitter:description" content="The team-based Gran Turismo 7 endurance championship. Season 1 launches July 2026.">
+<meta name="twitter:description" content="The team-based Gran Turismo 7 endurance championship. A one-make sprint sets the grid, then the endurance feature.">
     <meta name="twitter:image"       content="https://sparkstheory.co.uk/endurance/assets/og-card.png">
 
-    <!-- Structured data: helps Google understand GTEC is a real organisation
-         with a real championship, and lets it parse the inaugural event. -->
+<!-- Structured data: the organisation and the site, which do not change
+         with the season. The season's own SportsEvent is added by script
+         from the calendar (see "structured data for the season on show"
+         below), because a season written in here goes stale the day the
+         next one starts: this block named season one, its eight circuits
+         and a July 2026 start long after it had finished. -->
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -61,21 +65,6 @@
           "alternateName": ["GT7 Endurance Championship", "GT7 Endurance League"],
           "url": "https://sparkstheory.co.uk/endurance/",
           "publisher": { "@id": "https://sparkstheory.co.uk/endurance/#org" }
-        },
-        {
-          "@type": "SportsEvent",
-          "name": "GTEC Season 1",
-          "description": "The inaugural GTEC season: an eight-round Gran Turismo 7 endurance championship across Spa, Monza, Suzuka, Bathurst, Daytona, Interlagos, Nordschleife and Le Mans.",
-          "startDate": "2026-07-25",
-          "sport": "Sim Racing",
-          "organizer": { "@id": "https://sparkstheory.co.uk/endurance/#org" },
-          "eventStatus": "https://schema.org/EventScheduled",
-          "eventAttendanceMode": "https://schema.org/OnlineEventAttendanceMode",
-          "url": "https://sparkstheory.co.uk/endurance/calendar/",
-          "location": {
-            "@type": "VirtualLocation",
-            "url": "https://sparkstheory.co.uk/endurance/"
-          }
         }
       ]
     }
@@ -1465,7 +1454,7 @@
             const listSeason = season || lastSeason;
             if (listSeason) {
                 const { data: roundEvents } = await sb.from('events')
-                    .select('round, name, kind, circuit_name, circuit_country, duration_hours, lap_limit')
+                    .select('round, name, kind, circuit_name, circuit_country, duration_hours, lap_limit, starts_at')
                     .eq('season_id', listSeason.id)
                     .neq('status', 'cancelled')
                     .order('round');
@@ -1611,6 +1600,56 @@
                     // "One rounds across one countries" is the kind of thing
                     // a part-entered calendar produces, so count the nouns.
                     const many = (k, one, lots) => `${word(k)} ${k === 1 ? one : lots}`;
+
+                    /* Structured data for the season on show.
+
+                       Written from the calendar rather than typed into the
+                       head, where it named season one and a July 2026 start
+                       long after that season had finished. Each round goes
+                       in as a sub event, so a search result can show the
+                       next one rather than just the championship. */
+                    try {
+                        const first = allRaces.map(e => e.starts_at).filter(Boolean).sort()[0];
+                        // Counted here rather than borrowed from the lead
+                        // below, which is written after this runs.
+                        const ldPlaces = new Set(byRound.map(g =>
+                            (g.races.find(e => e.kind !== 'sprint') || g.races[0]).circuit_country).filter(Boolean));
+                        const seasonLd = {
+                            '@context': 'https://schema.org',
+                            '@type': 'SportsEvent',
+                            name: listSeason.name,
+                            description: `${Word(n)} rounds of team endurance racing in Gran Turismo 7`
+                                + (anySprintRound ? ', each one a one-make sprint that sets the grid and then the feature race' : '')
+                                + `, across ${many(ldPlaces.size, 'country', 'countries')}.`,
+                            sport: 'Sim Racing',
+                            organizer: { '@id': 'https://sparkstheory.co.uk/endurance/#org' },
+                            eventStatus: 'https://schema.org/EventScheduled',
+                            eventAttendanceMode: 'https://schema.org/OnlineEventAttendanceMode',
+                            url: 'https://sparkstheory.co.uk/endurance/calendar/',
+                            location: { '@type': 'VirtualLocation', url: 'https://sparkstheory.co.uk/endurance/' },
+                            ...(first ? { startDate: first } : {}),
+                            subEvent: byRound.map(g => {
+                                const f = g.races.find(e => e.kind !== 'sprint') || g.races[0];
+                                return {
+                                    '@type': 'SportsEvent',
+                                    name: `Round ${g.round}: ${f.circuit_name || f.name}`,
+                                    sport: 'Sim Racing',
+                                    eventAttendanceMode: 'https://schema.org/OnlineEventAttendanceMode',
+                                    location: { '@type': 'VirtualLocation', url: 'https://sparkstheory.co.uk/endurance/calendar/' },
+                                    ...(f.starts_at ? { startDate: f.starts_at } : {}),
+                                };
+                            }),
+                        };
+                        let tag = document.getElementById('season-ld');
+                        if (!tag) {
+                            tag = document.createElement('script');
+                            tag.type = 'application/ld+json';
+                            tag.id = 'season-ld';
+                            document.head.appendChild(tag);
+                        }
+                        tag.textContent = JSON.stringify(seasonLd);
+                    } catch (err) { /* schema is a nicety: never let it stop the page */ }
+
 
                     const h2 = listEl.parentElement?.querySelector('.gtec-h2');
                     if (h2) h2.textContent = n === 1
