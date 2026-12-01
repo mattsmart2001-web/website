@@ -701,6 +701,17 @@
             padding: 0.65rem 0.75rem;
             text-align: center;
         }
+        /* The first card of a new season gets a gold left edge, so the
+           seam is visible in the card row as well as on the chart. */
+        .split-stop-newseason { border-left: 2px solid var(--gold); }
+        .split-stop-season {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.58rem;
+            font-weight: 700;
+            letter-spacing: 0.1em;
+            color: var(--gold);
+            margin-bottom: 0.2rem;
+        }
         .split-stop-circuit {
             font-size: 0.65rem;
             font-weight: 600;
@@ -771,6 +782,13 @@
         .sj-dot-down  { fill: #f87171; }
         .sj-dot-same  { fill: var(--muted); }
         .sj-dot-start { fill: var(--gold); }
+        /* The seam between two seasons. Dashed so it reads as a boundary
+           rather than another plotted value. */
+        .sj-season-break { stroke: rgba(255,255,255,0.22); stroke-width: 1; stroke-dasharray: 3 4; }
+        .sj-season-tag {
+            fill: var(--muted); font-family: 'Orbitron', sans-serif;
+            font-size: 9px; font-weight: 700; letter-spacing: 0.06em;
+        }
         .sj-dot-peak  { filter: drop-shadow(0 0 5px rgba(var(--gold-rgb),0.75)); }
         @keyframes sjDraw { to { stroke-dashoffset: 0; } }
         @keyframes sjPop  { to { opacity: 1; transform: scale(1); } }
@@ -2158,6 +2176,26 @@ async function showProfile() {
     const splitJourney = [...journeyByRound.values()]
         .sort((a, b) => (a.year - b.year) || (a.round - b.round));
 
+    /* Once a driver has raced more than one season, a bare round number
+       is ambiguous: every season has an R1. So each stop carries a short
+       season tag, and a driver who has only raced one season sees none.
+
+       The number comes from where the season sits in the league, not
+       where it sits in this driver's history. Someone who sat out
+       season one and started in season two is in S2, not their own
+       first. */
+    const leagueYears = [...new Set((_seasonsList || []).map(s => s.year))].sort((a, b) => a - b);
+    const seasonNo = y => {
+        const i = leagueYears.indexOf(y);
+        return i >= 0 ? i + 1 : null;
+    };
+    const journeySpansSeasons = new Set(splitJourney.map(s => s.year)).size > 1;
+    splitJourney.forEach(s => {
+        const n = seasonNo(s.year);
+        s.seasonLabel = journeySpansSeasons && n ? `S${n}` : '';
+        s.seasonName  = n ? `Season ${n}` : String(s.year || '');
+    });
+
     // Draw the journey as an animated trajectory: split number over rounds,
     // best split (lowest number) at the top, so climbing the grid literally
     // reads as a line rising. The path draws itself in and the nodes pop in
@@ -2192,18 +2230,51 @@ async function showProfile() {
             grid += `<text x="4" y="${(y - 3).toFixed(1)}" class="sj-ylabel" text-anchor="start">S${s}</text>`;
         }
 
+        /* Where one season ends and the next begins. Splits are dealt
+           out again from scratch at the start of a season, so the step
+           across a break is not a promotion or a relegation: nobody
+           moved, the whole field was reseeded. The line is cut there
+           rather than drawn through, the stop is marked a start like
+           the very first one, and a divider says which season follows.
+           Round numbers restart too, so without this a profile read
+           R6 R7 R8 R1 R2 and looked like it was going backwards. */
+        const breaks = journey.map((s, i) => i > 0 && s.year !== journey[i - 1].year ? i : -1)
+                              .filter(i => i > 0);
+        const isBreak = new Set(breaks);
+
         const pts = journey.map((s, i) => ({ x: xFor(i), y: yFor(s.split), round: s.round, circuit: s.circuit, split: s.split }));
-        const linePath = pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
-        const areaPath = `M${pts[0].x.toFixed(1)},${baseY} ` + pts.map(p => `L${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ') + ` L${pts[n - 1].x.toFixed(1)},${baseY} Z`;
+        const linePath = pts.map((p, i) => `${i === 0 || isBreak.has(i) ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+        const areaFor = (list, by) => {
+            // One closed shape per season, so the fill does not bridge a
+            // reseed the line itself is cut across.
+            const out = [];
+            let run = [];
+            list.forEach((p, i) => {
+                if (i > 0 && by.has(i)) { out.push(run); run = []; }
+                run.push(p);
+            });
+            out.push(run);
+            return out.filter(r => r.length).map(r =>
+                `M${r[0].x.toFixed(1)},${baseY} ` + r.map(p => `L${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
+                + ` L${r[r.length - 1].x.toFixed(1)},${baseY} Z`).join(' ');
+        };
+        const areaPath = areaFor(pts, isBreak);
+
+        const dividers = breaks.map(i => {
+            const x = (pts[i - 1].x + pts[i].x) / 2;
+            return `<line class="sj-season-break" data-after="${i}" x1="${x.toFixed(1)}" y1="${(padT - 14).toFixed(1)}" x2="${x.toFixed(1)}" y2="${(baseY + 26).toFixed(1)}"/>
+                <text class="sj-season-tag" data-after="${i}" x="${(x + 5).toFixed(1)}" y="${(padT - 16).toFixed(1)}" text-anchor="start">${esc(journey[i].seasonName || ('Season ' + journey[i].year))}</text>`;
+        }).join('');
 
         const nodes = pts.map((p, i) => {
-            const prev = i > 0 ? journey[i - 1].split : null;
+            const prev = i > 0 && !isBreak.has(i) ? journey[i - 1].split : null;
             let cls = 'sj-dot-start';
             if (prev != null) cls = p.split < prev ? 'sj-dot-up' : p.split > prev ? 'sj-dot-down' : 'sj-dot-same';
             if (p.split === minS) cls += ' sj-dot-peak';
             const delay = (0.5 + i * 0.09).toFixed(2);
-            return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="7" class="sj-dot ${cls}" style="animation-delay:${delay}s"><title>R${p.round} ${esc(p.circuit)} · Split ${p.split}</title></circle>
-                <text x="${p.x.toFixed(1)}" y="${(baseY + 20).toFixed(1)}" class="sj-xlabel" text-anchor="middle" style="animation-delay:${delay}s">R${p.round}</text>`;
+            const label = journey[i].seasonLabel ? `${journey[i].seasonLabel} R${p.round}` : `R${p.round}`;
+            return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="7" class="sj-dot ${cls}" style="animation-delay:${delay}s"><title>${esc(label)} ${esc(p.circuit)} · Split ${p.split}</title></circle>
+                <text x="${p.x.toFixed(1)}" y="${(baseY + 20).toFixed(1)}" class="sj-xlabel" text-anchor="middle" style="animation-delay:${delay}s">${esc(label)}</text>`;
         }).join('');
 
         const first = journey[0].split, last = journey[n - 1].split;
@@ -2216,7 +2287,7 @@ async function showProfile() {
             <span class="sj-chip sj-chip-${trend.c}"><span class="sj-chip-k">Trend</span><span class="sj-chip-v">${trend.a} ${trend.t}</span></span>
         </div>`;
 
-        return `${chips}<div class="sj-chart-wrap"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" data-base-y="${baseY}" class="sj-svg" role="img" aria-label="Split number by round">
+        return `${chips}<div class="sj-chart-wrap"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" data-base-y="${baseY}" data-breaks="${breaks.join(',')}" class="sj-svg" role="img" aria-label="Split number by round">
             <defs>
                 <linearGradient id="sjLine" x1="0" y1="0" x2="1" y2="0">
                     <stop offset="0%" stop-color="#ffd166"/><stop offset="100%" stop-color="#f59e0b"/>
@@ -2228,6 +2299,7 @@ async function showProfile() {
             ${grid}
             <path d="${areaPath}" class="sj-area"/>
             <path d="${linePath}" class="sj-line"/>
+            ${dividers}
             ${nodes}
         </svg></div>`;
     }
@@ -2274,14 +2346,39 @@ async function showProfile() {
         dots.forEach((d, i) => d.setAttribute('cx', centers[i].toFixed(1)));
         labels.forEach((t, i) => t.setAttribute('x', centers[i].toFixed(1)));
 
+        // Rebuild with the same season breaks the server-side render used,
+        // or the realigned line would bridge a reseed that the first draw
+        // had correctly cut.
+        const breaks = new Set((svg.dataset.breaks || '').split(',')
+            .map(v => parseInt(v, 10)).filter(Number.isInteger));
+
         const line = svg.querySelector('.sj-line');
         const area = svg.querySelector('.sj-area');
-        const linePath = centers.map((x, i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${ys[i]}`).join(' ');
-        const areaPath = `M${centers[0].toFixed(1)},${baseY} ` +
-            centers.map((x, i) => `L${x.toFixed(1)},${ys[i]}`).join(' ') +
-            ` L${centers[centers.length - 1].toFixed(1)},${baseY} Z`;
+        const linePath = centers.map((x, i) =>
+            `${i === 0 || breaks.has(i) ? 'M' : 'L'}${x.toFixed(1)},${ys[i]}`).join(' ');
+        const runs = [];
+        let run = [];
+        centers.forEach((x, i) => {
+            if (i > 0 && breaks.has(i)) { runs.push(run); run = []; }
+            run.push(i);
+        });
+        runs.push(run);
+        const areaPath = runs.filter(r => r.length).map(r =>
+            `M${centers[r[0]].toFixed(1)},${baseY} `
+            + r.map(i => `L${centers[i].toFixed(1)},${ys[i]}`).join(' ')
+            + ` L${centers[r[r.length - 1]].toFixed(1)},${baseY} Z`).join(' ');
         if (line) line.setAttribute('d', linePath);
         if (area) area.setAttribute('d', areaPath);
+
+        // The dividers sit between the two cards they separate.
+        svg.querySelectorAll('.sj-season-break, .sj-season-tag').forEach(el => {
+            const i = parseInt(el.dataset.after, 10);
+            if (!Number.isInteger(i) || !centers[i] || !centers[i - 1]) return;
+            const x = (centers[i - 1] + centers[i]) / 2;
+            if (el.tagName === 'line') { el.setAttribute('x1', x.toFixed(1)); el.setAttribute('x2', x.toFixed(1)); }
+            else el.setAttribute('x', (x + 5).toFixed(1));
+        });
+
         svg.querySelectorAll('.sj-grid').forEach(g => g.setAttribute('x2', totalW.toFixed(1)));
     }
 
@@ -2291,14 +2388,19 @@ async function showProfile() {
             ${buildSplitTrajectory(splitJourney)}
             <div class="split-timeline">
                 ${splitJourney.map((stop, i) => {
-                    const prev = i > 0 ? splitJourney[i - 1].split : null;
-                    let moveCls = 'move-new', moveTxt = 'START';
+                    // A new season starts afresh: the splits are dealt out
+                    // again, so there is no move to report, same as the
+                    // driver's very first round.
+                    const newSeason = i > 0 && stop.year !== splitJourney[i - 1].year;
+                    const prev = i > 0 && !newSeason ? splitJourney[i - 1].split : null;
+                    let moveCls = 'move-new', moveTxt = newSeason ? 'RESET' : 'START';
                     if (prev != null) {
                         if (stop.split < prev)      { moveCls = 'move-up';   moveTxt = `↑ ${prev - stop.split}`; }
                         else if (stop.split > prev) { moveCls = 'move-down'; moveTxt = `↓ ${stop.split - prev}`; }
                         else                        { moveCls = 'move-same'; moveTxt = '–'; }
                     }
-                    return `<div class="split-stop">
+                    return `<div class="split-stop${newSeason ? ' split-stop-newseason' : ''}"${newSeason ? ` title="${esc(stop.seasonName)} starts here. Splits are allocated again from scratch."` : ''}>
+                        ${stop.seasonLabel ? `<div class="split-stop-season">${esc(stop.seasonLabel)} R${stop.round}</div>` : ''}
                         <div class="split-stop-circuit">${esc(stop.circuit)}</div>
                         <div class="split-stop-split">S${stop.split}</div>
                         <div class="split-stop-move ${moveCls}">${moveTxt}</div>

@@ -148,6 +148,10 @@
            raced in each round, with promotion / relegation indicators. */
         .split-timeline { display: flex; gap: 0.75rem; overflow-x: auto; padding-bottom: 0.5rem; }
         .split-stop { min-width: 96px; flex: 0 0 auto; background: rgba(255,255,255,0.025); border: 1px solid var(--border); border-radius: 8px; padding: 0.65rem 0.75rem; text-align: center; }
+        /* The first stop of a new season: gold edge and a season tag, so
+           the seam shows and two R1s cannot be mistaken for each other. */
+        .split-stop-newseason { border-left: 2px solid var(--gold); }
+        .split-stop-season { font-family: 'Orbitron', sans-serif; font-size: 0.58rem; font-weight: 700; letter-spacing: 0.1em; color: var(--gold); margin-bottom: 0.2rem; }
         .split-stop-circuit { font-size: 0.65rem; font-weight: 600; color: var(--muted); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 0.35rem; }
         .split-stop-split { font-family: 'Anton', sans-serif; font-size: 1.5rem; line-height: 1; letter-spacing: 0.04em; color: var(--text); margin-bottom: 0.35rem; }
         .split-stop-move { font-family: 'Orbitron', sans-serif; font-size: 0.6rem; font-weight: 700; letter-spacing: 0.1em; padding: 0.15rem 0.4rem; border-radius: 999px; display: inline-block; }
@@ -2920,15 +2924,33 @@ async function loadSplitJourney(driverId) {
 
     if (splitJourney.length < 2) return;
 
+    /* Every season has an R1, so once a driver has raced more than one
+       the stops say which season they belong to. The number is the
+       season's place in the league, not in this driver's history, so
+       somebody who started in season two is shown as S2. */
+    const { data: allSeasons } = await sb.from('seasons').select('year');
+    const leagueYears = [...new Set((allSeasons || []).map(s => s.year))].sort((a, b) => a - b);
+    const spans = new Set(splitJourney.map(s => s.year)).size > 1;
+    splitJourney.forEach(s => {
+        const i = leagueYears.indexOf(s.year);
+        s.seasonLabel = spans && i >= 0 ? `S${i + 1}` : '';
+        s.seasonName  = i >= 0 ? `Season ${i + 1}` : String(s.year || '');
+    });
+
     document.getElementById('split-journey-list').innerHTML = splitJourney.map((stop, i) => {
-        const prev = i > 0 ? splitJourney[i - 1].split : null;
-        let moveCls = 'move-new', moveTxt = 'START';
+        // A new season deals the splits out again, so the step into it is
+        // not a promotion or a relegation. Nobody moved, everybody was
+        // reseeded.
+        const newSeason = i > 0 && stop.year !== splitJourney[i - 1].year;
+        const prev = i > 0 && !newSeason ? splitJourney[i - 1].split : null;
+        let moveCls = 'move-new', moveTxt = newSeason ? 'RESET' : 'START';
         if (prev != null) {
             if (stop.split < prev)      { moveCls = 'move-up';   moveTxt = `↑ ${prev - stop.split}`; }
             else if (stop.split > prev) { moveCls = 'move-down'; moveTxt = `↓ ${stop.split - prev}`; }
             else                        { moveCls = 'move-same'; moveTxt = '–'; }
         }
-        return `<div class="split-stop">
+        return `<div class="split-stop${newSeason ? ' split-stop-newseason' : ''}"${newSeason ? ` title="${esc(stop.seasonName)} starts here. Splits are allocated again from scratch."` : ''}>
+            ${stop.seasonLabel ? `<div class="split-stop-season">${esc(stop.seasonLabel)} R${stop.round}</div>` : ''}
             <div class="split-stop-circuit">${esc(stop.circuit)}</div>
             <div class="split-stop-split">S${stop.split}</div>
             <div class="split-stop-move ${moveCls}">${moveTxt}</div>
