@@ -6,7 +6,7 @@
 // v33: the asset strategy below changed from cache-first-for-ever to
 // stale-while-revalidate, and the bump is also what evicts the terrain file
 // that everyone was stuck on. See the fetch handler for the whole story.
-const CACHE_NAME = 'gtec-shell-v51';
+const CACHE_NAME = 'gtec-shell-v52';
 
 // Assets to pre-cache on install. Keep this short - fonts and Supabase
 // data are intentionally omitted so they always come fresh. The list is
@@ -40,7 +40,7 @@ const PRECACHE = [
     '/endurance/assets/icon-512.png',
     '/endurance/assets/icon-badge.png',
     '/endurance/assets/apple-touch-icon.png',
-    '/endurance/assets/og-card.png',
+    '/endurance/assets/og-card.jpg',
     '/sparks_logo.jpg',
     '/simlab.png',
     '/logo_tm_simracing.png',
