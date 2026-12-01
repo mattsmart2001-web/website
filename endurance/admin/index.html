@@ -3575,7 +3575,7 @@ async function renderEvents() {
                title="Unlock this event">🔓 Unlock</button>`
         : `<button class="btn-icon" style="border-color:rgba(255,209,102,0.45);color:var(--gold)"
                onclick="toggleEventLock('${e.id}','${esc(e.name)}',true)"
-               title="Lock this event — no further edits to entries, qualifying, results, penalties or stewards">🔒 Lock</button>`;
+               title="Lock this event. No further edits to entries, qualifying, results, penalties or stewards.">🔒 Lock</button>`;
     const lockBadgeFor = e => e.is_locked
         ? `<span class="badge" style="background:rgba(248,113,113,0.15);color:#fca5a5;border:1px solid rgba(248,113,113,0.35);margin-left:0.35rem">🔒 Locked</span>`
         : '';
@@ -3647,7 +3647,7 @@ async function renderEvents() {
         (a.kind === 'sprint' ? 0 : 1) - (b.kind === 'sprint' ? 0 : 1)
         || new Date(a.starts_at || 0) - new Date(b.starts_at || 0)));
 
-    const rows = (data || []).length === 0 ? `<tr><td colspan="7"><div class="empty-state">${_eventSeasonId ? 'No rounds in this season yet — add one, or switch to All seasons.' : 'No events yet — add one to get started.'}</div></td></tr>` :
+    const rows = (data || []).length === 0 ? `<tr><td colspan="7"><div class="empty-state">${_eventSeasonId ? 'No rounds in this season yet. Add one, or switch to All seasons.' : 'No events yet. Add one to get started.'}</div></td></tr>` :
         groups.map(g => {
             // The feature is the race the round is named after and the one
             // whose state the round is in, so a finished sprint does not

@@ -119,8 +119,8 @@ function buildEmail(driverName, eventName, round, lobbyNumber, startsAt, raceSet
                 <li>If any driver disconnects within the <strong>first lap</strong>, a restart is allowed. Call it in the Discord channel and requeue everyone.</li>`
         : `<li>Create a <strong>Custom Race</strong> lobby in Gran Turismo 7 before the race start time.</li>
                 <li>Set the lobby settings as below for qualifying, then update for the race once qualifying is complete.</li>
-                <li>Enter the lobby ID in your <strong style="color:#f1f5f9">driver portal</strong> — the drivers in your split can see it there.</li>
-                <li>Start the lobby on time — aim to have everyone in the room <strong>15 minutes</strong> before the scheduled start.</li>
+                <li>Enter the lobby ID in your <strong style="color:#f1f5f9">driver portal</strong>, so the drivers in your split can see it there.</li>
+                <li>Start the lobby on time, aiming to have everyone in the room <strong>15 minutes</strong> before the scheduled start.</li>
                 <li>If any driver disconnects within the <strong>first lap</strong>, a restart is allowed. Call it in the Discord channel and requeue everyone.</li>`;
     const qualiBlock = qualiSameAsRace !== false
         ? `<p style="background:rgba(255,209,102,0.06);border:1px solid rgba(255,209,102,0.15);border-radius:8px;padding:0.75rem 1rem;font-size:14px;color:#ffd166;margin:0">Qualifying uses the same lobby settings as the race. No changes needed between sessions.</p>`
