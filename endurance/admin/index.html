@@ -4136,6 +4136,14 @@ function eventForm(e = {}) {
 
         <div style="margin-top:1rem;padding-top:0.85rem;border-top:1px solid var(--border)">
             <div style="font-size:0.72rem;font-weight:600;letter-spacing:0.15em;color:var(--gold);text-transform:uppercase;margin-bottom:0.85rem">Qualifying Settings</div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Qualifying Length (minutes)</label>
+                    <input type="number" name="quali_minutes" value="${e.quali_minutes ?? ''}" min="0" max="600" placeholder="blank = not stated">
+                    <div class="form-hint">Shown on Race Details and in the lobby host email. Use 0 for a race with no qualifying, such as a feature whose grid comes from the sprint.</div>
+                </div>
+                <div class="form-group"></div>
+            </div>
             <div class="form-group">
                 <label style="display:inline-flex;align-items:center;gap:0.5rem;cursor:pointer">
                     <input type="checkbox" name="quali_same_as_race" id="ev-quali-same" ${(e.quali_same_as_race !== false) ? 'checked' : ''} style="accent-color:var(--gold);width:16px;height:16px" onchange="document.getElementById('ev-quali-notes-row').style.display=this.checked?'none':'block'">
@@ -4357,6 +4365,7 @@ async function saveEvent(id) {
         race_details:       d.race_details || null,
         quali_same_as_race: !!document.getElementById('ev-quali-same')?.checked,
         quali_notes:        d.quali_notes || null,
+        quali_minutes:      d.quali_minutes === '' || d.quali_minutes == null ? null : parseInt(d.quali_minutes),
     };
     const { error } = id
         ? await sb.from('events').update(payload).eq('id', id)
@@ -5858,6 +5867,7 @@ function raceSettingsPayload(ev) {
         // they need the car and the tyres in front of them.
         spec_car:        ev?.spec_car        ?? null,
         spec_tyres:      ev?.spec_tyres      ?? null,
+        quali_minutes:   ev?.quali_minutes    ?? null,
         // A feature that sits with a sprint starts on the reversed sprint
         // result. Admin race too, so nobody is entering the sprint result
         // between the two, which means the site cannot tell the host the

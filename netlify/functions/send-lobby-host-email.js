@@ -62,6 +62,8 @@ function buildRaceSettingsTable(rs) {
         // are what the host has to set the lobby to before anything else.
         rs.spec_car        && ['Spec Car',         rs.spec_car],
         rs.spec_tyres      && ['Spec Tyres',       rs.spec_tyres],
+        (rs.quali_minutes != null) && ['Qualifying',
+            rs.quali_minutes === 0 ? 'None' : rs.quali_minutes + ' minutes'],
         // The host builds this grid by hand: the sprint result is not in
         // the system yet on the night, so the site cannot hand them an
         // order and they work off the classification screen.

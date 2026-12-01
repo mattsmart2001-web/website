@@ -1078,8 +1078,14 @@ function openRaceDetails(eventId, eventName) {
                 : `${e.duration_hours % 1 === 0 ? e.duration_hours : e.duration_hours} hour${e.duration_hours === 1 ? '' : 's'}`)
             : null);
 
+    // How long qualifying is. 0 says there is none, which is a feature
+    // whose grid comes from the sprint; null means nobody stated it.
+    const qualiLength = e.quali_minutes == null ? null
+        : (e.quali_minutes === 0 ? 'None' : `${e.quali_minutes} minutes`);
+
     const rows = [
         ['Race Length',        raceLength],
+        ['Qualifying',         qualiLength],
         ['Tyre Wear',          e.tyre_wear],
         ['Fuel Consumption',   e.fuel_consumption],
         ['Time Multiplier',    e.time_multiplier],
