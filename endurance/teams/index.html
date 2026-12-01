@@ -536,18 +536,31 @@ async function fetchTeamSeasonStakes(teamId) {
         .maybeSingle();
     if (!season) return null;
 
-    const [{ count: remaining }, { data: seasonTeams }, { data: standings }] = await Promise.all([
-        sb.from('events').select('id', { count: 'exact', head: true })
+    const [{ data: toCome }, { data: seasonTeams }, { data: standings }] = await Promise.all([
+        // Rounds, not races: a season two round holds two of them.
+        sb.from('events').select('round, kind, points_system_id')
             .eq('season_id', season.id).in('status', ['scheduled', 'in_progress']),
         sb.from('team_seasons').select('team_id').eq('season_id', season.id),
         sb.from('team_standings').select('team_id, points, wins, podiums').eq('season_id', season.id),
     ]);
+    const remaining = new Set((toCome || []).map(e => e.round)).size;
     if (!remaining) return null; // season over, or nothing scheduled yet to project against
 
     const ps = season.points_systems;
     if (!ps) return null;
     const maxPos = Math.max(0, ...(ps.points || []).map(p => Number(p.points) || 0));
-    const ceiling = remaining * (maxPos + Number(ps.pole_points || 0) + Number(ps.fastest_lap_points || 0));
+    let perRound = maxPos + Number(ps.pole_points || 0) + Number(ps.fastest_lap_points || 0);
+    // A round with a sprint is worth the sprint too, off its own table.
+    const sprintPsIds = [...new Set((toCome || [])
+        .filter(e => e.kind === 'sprint' && e.points_system_id).map(e => e.points_system_id))];
+    if (sprintPsIds.length) {
+        const { data: sprintPs } = await sb.from('points_systems')
+            .select('id, points, pole_points, fastest_lap_points').in('id', sprintPsIds);
+        perRound += Math.max(0, ...(sprintPs || []).map(x =>
+            Math.max(0, ...(x.points || []).map(pp => Number(pp.points) || 0))
+            + Number(x.pole_points || 0) + Number(x.fastest_lap_points || 0)));
+    }
+    const ceiling = remaining * perRound;
 
     const standingsMap = new Map((standings || []).map(s => [s.team_id, s]));
     const field = (seasonTeams || []).map(t => {

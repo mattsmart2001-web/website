@@ -2891,17 +2891,30 @@ async function submitIncident(e) {
 // (always present) rather than starts_at (which may not be).
 async function loadSplitJourney(driverId) {
     const { data: rows } = await sb.from('result_drivers')
-        .select('results(entries(lobby_number), events(round, name, circuit_name))')
+        .select('results(entries(lobby_number), events(round, name, kind, circuit_name, seasons(year)))')
         .eq('driver_id', driverId);
 
-    const splitJourney = (rows || [])
+    /* One stop per round, not per race. A driver is in one split for the
+       night, so a season two round would otherwise put the same point on
+       twice. The feature is the stop; a round with only a sprint result
+       still counts, so this is current on the night. */
+    const byRound = new Map();
+    (rows || [])
         .filter(r => r.results?.events?.round != null && r.results?.entries?.lobby_number != null)
-        .sort((a, b) => (a.results.events.round ?? 0) - (b.results.events.round ?? 0))
-        .map(r => ({
-            circuit: r.results.events.circuit_name || r.results.events.name || 'Round',
-            round:   r.results.events.round,
-            split:   r.results.entries.lobby_number,
-        }));
+        .forEach(r => {
+            const ev = r.results.events;
+            const key = `${ev.seasons?.year ?? ''}|${ev.round}`;
+            if (byRound.has(key) && ev.kind === 'sprint') return;
+            byRound.set(key, {
+                circuit: ev.circuit_name || String(ev.name || '').replace(/\s*[\u00b7\u2013\u2014-]\s*Sprint\s*$/i, '') || 'Round',
+                round:   ev.round,
+                year:    ev.seasons?.year ?? 0,
+                split:   r.results.entries.lobby_number,
+            });
+        });
+    // Season then round: round numbers restart each year.
+    const splitJourney = [...byRound.values()]
+        .sort((a, b) => (a.year - b.year) || (a.round - b.round));
 
     if (splitJourney.length < 2) return;
 

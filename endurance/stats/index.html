@@ -534,7 +534,7 @@ function positionsGainedHTML(rows) {
 }
 
 async function load() {
-    const [hofRes, careerRes, ratingsRes, circuitsRes, seasonRes, teamStandingsRes, resultsRes, qualiRes, driversRes] = await Promise.all([
+    const [hofRes, careerRes, ratingsRes, circuitsRes, seasonRes, teamStandingsRes, resultsRes, qualiRes, gridSlotsRes, driversRes] = await Promise.all([
         sb.from('hall_of_fame_records').select('*, drivers(display_name,slug)').order('sort_order'),
         sb.from('driver_career_stats').select('*'),
         sb.from('driver_current_ratings').select('driver_id, driver_name, driver_slug, rating, peak_rating, last_rated_at'),
@@ -549,6 +549,12 @@ async function load() {
         // the car — classified finishes with a per-driver qualifying slot.
         sb.from('result_drivers').select('driver_id, finish_position, status, results!inner(event_id)'),
         sb.from('qualifying_results').select('event_id, driver_id, position'),
+        // A season two feature has no qualifying: its grid is the reversed
+        // sprint result, held on the entry. Without this the feature would
+        // contribute nothing to Positions Gained and the board would
+        // quietly become a sprint-only statistic.
+        sb.from('entries').select('event_id, grid_position, entry_drivers(driver_id)')
+            .not('grid_position', 'is', null),
         sb.from('drivers').select('id, display_name, slug, nationality, photo_url'),
     ]);
 
@@ -585,11 +591,24 @@ async function load() {
     let topTwo = [];
     const season = seasonRes.data;
     if (season) {
-        const [{ count: remaining }, { data: standings }] = await Promise.all([
-            sb.from('events').select('id', { count: 'exact', head: true })
+        const [{ data: toCome }, { data: standings }] = await Promise.all([
+            // Rounds, not races: a season two round holds two of them.
+            sb.from('events').select('round, kind, points_system_id')
                 .eq('season_id', season.id).in('status', ['scheduled', 'in_progress']),
             sb.from('driver_standings').select('driver_id, points, wins, podiums').eq('season_id', season.id),
         ]);
+        const remaining = new Set((toCome || []).map(e => e.round)).size;
+        // A round with a sprint is worth the sprint too, off its own table.
+        let sprintBest = 0;
+        const sprintPsIds = [...new Set((toCome || [])
+            .filter(e => e.kind === 'sprint' && e.points_system_id).map(e => e.points_system_id))];
+        if (sprintPsIds.length) {
+            const { data: sprintPs } = await sb.from('points_systems')
+                .select('id, points, pole_points, fastest_lap_points').in('id', sprintPsIds);
+            sprintBest = Math.max(0, ...(sprintPs || []).map(x =>
+                Math.max(0, ...(x.points || []).map(pp => Number(pp.points) || 0))
+                + Number(x.pole_points || 0) + Number(x.fastest_lap_points || 0)));
+        }
         // Current championship top two — used to pre-fill the compare panel.
         topTwo = (standings || []).slice()
             .sort((a, b) => (Number(b.points) - Number(a.points)) || (Number(b.wins || 0) - Number(a.wins || 0)) || (Number(b.podiums || 0) - Number(a.podiums || 0)))
@@ -599,7 +618,7 @@ async function load() {
             const maxPos = Math.max(0, ...(ps.points || []).map(p => Number(p.points) || 0));
             seasonFight = {
                 remaining,
-                ceiling: remaining * (maxPos + Number(ps.pole_points || 0) + Number(ps.fastest_lap_points || 0)),
+                ceiling: remaining * (maxPos + Number(ps.pole_points || 0) + Number(ps.fastest_lap_points || 0) + sprintBest),
                 pointsByDriver: new Map((standings || []).map(s => [s.driver_id, Number(s.points) || 0])),
             };
         }
@@ -705,6 +724,14 @@ async function load() {
     // Positions Gained — per-driver grid slot vs per-driver finish (both keyed
     // on driver_id), for classified finishes that have a qualifying time.
     const gridByKey = new Map();
+    // Grid slots first, then qualifying over the top: a race with a real
+    // session started from it, and the slot only answers for the races
+    // that had no session.
+    (gridSlotsRes.data || []).forEach(e => {
+        (e.entry_drivers || []).forEach(ed => {
+            if (ed.driver_id) gridByKey.set(e.event_id + ':' + ed.driver_id, e.grid_position);
+        });
+    });
     (qualiRes.data || []).forEach(q => { if (q.driver_id) gridByKey.set(q.event_id + ':' + q.driver_id, q.position); });
     const pgAcc = new Map();
     (resultsRes.data || []).forEach(rd => {

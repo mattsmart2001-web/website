@@ -1849,9 +1849,23 @@ async function showProfile() {
     const pgRaces = (historyRes.data || []).filter(r =>
         r.status === 'classified' && r.finish_position != null && r.results?.event_id);
     if (pgRaces.length) {
-        const { data: pgQuali } = await sb.from('qualifying_results')
-            .select('event_id, position').eq('driver_id', driver.id);
-        const pgGrid = new Map((pgQuali || []).map(q => [q.event_id, q.position]));
+        /* Where they started. Qualifying answers it for a race that had
+           one, which is every season one round and every season two
+           sprint. A season two feature has no qualifying at all: its grid
+           is the reversed sprint result, held on the entry. Without that
+           second source the feature, the race that actually matters,
+           would contribute nothing to this figure and it would quietly
+           become a sprint-only statistic. */
+        const [{ data: pgQuali }, { data: pgSlots }] = await Promise.all([
+            sb.from('qualifying_results').select('event_id, position').eq('driver_id', driver.id),
+            sb.from('entries').select('event_id, grid_position, entry_drivers!inner(driver_id)')
+                .eq('entry_drivers.driver_id', driver.id)
+                .not('grid_position', 'is', null),
+        ]);
+        const pgGrid = new Map((pgSlots || []).map(e => [e.event_id, e.grid_position]));
+        // Qualifying wins where both exist: a race with a real session
+        // started from it.
+        (pgQuali || []).forEach(q => pgGrid.set(q.event_id, q.position));
         let net = 0, n = 0;
         pgRaces.forEach(r => {
             const g = pgGrid.get(r.results.event_id);
