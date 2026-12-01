@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Trail Braking — The 100% Rule</title>
+<title>Trail Braking · The 100% Rule</title>
     <link rel="icon" type="image/png" sizes="32x32" href="icon-32.png">
     <link rel="icon" href="favicon.ico" sizes="any">
     <link rel="apple-touch-icon" href="icon-180.png">
@@ -129,7 +129,7 @@ h1 em{font-style:normal;color:var(--red);text-shadow:0 0 20px rgba(255,45,59,.5)
 <body>
 <header>
   <div class="hdr-l">
-    <div class="eyebrow">Gran Turismo 7 — Racing Science</div>
+    <div class="eyebrow">Gran Turismo 7 · Racing Science</div>
     <h1>TRAIL BRAK<em>ING</em></h1>
     <div class="hdr-sub">// THE 100% TRACTION RULE — INTERACTIVE SIM</div>
   </div>
@@ -767,11 +767,11 @@ function phaseStatusMsg(phase, tot){
   if(tot > 108){
     return{
       col:'#ff2d3b', bg:'rgba(255,45,59,.07)',
-      txt:`🔴  GRIP LOST in ${name} — way over limit. ${
-        phase===0?'Ease the brake pedal — progressive, not on/off.':
-        phase===1?'Release brake faster as you add steering — you\'re trying to do both at 100%.':
-        phase===2?'Too much combined load at apex — you\'ve lost the front end.':
-        'Unwind the steering before full throttle — you\'ve asked too much.'
+      txt:`🔴  GRIP LOST in ${name}, way over limit. ${
+        phase===0?'Ease the brake pedal, progressive, not on/off.':
+        phase===1?'Release brake faster as you add steering. You\'re trying to do both at 100%.':
+        phase===2?'Too much combined load at apex. You\'ve lost the front end.':
+        'Unwind the steering before full throttle. You\'ve asked too much.'
       }`
     };
   }
@@ -779,32 +779,32 @@ function phaseStatusMsg(phase, tot){
     return{
       col:'#ff7c1e', bg:'rgba(255,124,30,.06)',
       txt:`⚠  Over 100% in ${name}. ${
-        phase===0?'Brake pressure too high for the tyres — modulate smoothly.':
-        phase===1?'Trail braking budget exceeded — reduce brake OR steering slightly.':
-        phase===2?'Just over the apex limit — ease steering input a fraction.':
-        'Throttle + steering is too much — unwind the wheel first.'
+        phase===0?'Brake pressure too high for the tyres, modulate smoothly.':
+        phase===1?'Trail braking budget exceeded, reduce brake OR steering slightly.':
+        phase===2?'Just over the apex limit, ease steering input a fraction.':
+        'Throttle + steering is too much, unwind the wheel first.'
       }`
     };
   }
   if(tot >= idealMin){
     return{
       col:'#ffc31a', bg:'rgba(255,195,26,.05)',
-      txt:`⚡  ${name} — traction at ${tot}%, right at the limit. ${
+      txt:`⚡  ${name}, traction at ${tot}%, right at the limit. ${
         phase===0?'Peak braking in a straight line. Max deceleration before turn-in.':
-        phase===1?'Perfect trail braking — brake releasing as steering loads up. Keep it smooth.':
+        phase===1?'Perfect trail braking, brake releasing as steering loads up. Keep it smooth.':
         phase===2?'Clipping the apex. All traction on cornering. Brake trace almost zero.':
-        'Strong exit — throttle building as steering unwinds. Stay smooth.'
+        'Strong exit, throttle building as steering unwinds. Stay smooth.'
       }`
     };
   }
   // Under ideal range
   return{
     col:'#00e5a0', bg:'rgba(0,229,160,.05)',
-    txt:`✓  ${name} at ${tot}% — in reserve. ${
-      phase===0?`You could brake ${idealMin-tot}% harder here — push the braking later.`:
-      phase===1?'You\'re not at the trail braking limit — load it up more, release brake slower.':
-      phase===2?'Apex traction below limit — more steering angle available, or brake slightly longer.':
-      'Exit traction in reserve — you can get on the throttle harder or sooner.'
+    txt:`✓  ${name} at ${tot}%, in reserve. ${
+      phase===0?`You could brake ${idealMin-tot}% harder here, push the braking later.`:
+      phase===1?'You\'re not at the trail braking limit, load it up more, release brake slower.':
+      phase===2?'Apex traction below limit, more steering angle available, or brake slightly longer.':
+      'Exit traction in reserve, you can get on the throttle harder or sooner.'
     }`
   };
 }
@@ -825,7 +825,7 @@ function updateStatus(){
   msg.style.color=mc; msg.style.background=bg; msg.style.borderColor=mc; msg.textContent=txt;
 
   document.getElementById('tcHint').style.color=tot>100?'#ff2d3b':tot>90?'#ffc31a':'#525870';
-  document.getElementById('tcHint').textContent=tot>100?'Over limit — ease off!':tot>90?'At the limit — stay precise':'Drag dot · wheel · pedals · or PLAY';
+  document.getElementById('tcHint').textContent=tot>100?'Over limit, ease off!':tot>90?'At the limit, stay precise':'Drag dot · wheel · pedals · or PLAY';
 
   // Car stays locked to active phase position (not driven by inputs)
   if(!playing) carT = PHASE_CAR_T[activePhase];

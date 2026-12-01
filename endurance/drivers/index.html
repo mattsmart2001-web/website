@@ -1201,7 +1201,7 @@ async function showListing() {
             const artwork = window.gtecBadgeIsImage && window.gtecBadgeIsImage(b.icon);
             const icon    = window.gtecBadgeIconMarkup ? window.gtecBadgeIconMarkup(b.icon) : b.icon;
             const cls     = 'driver-card-badge' + (artwork ? ' driver-card-badge-artwork' : '');
-            return `<span class="${cls}" title="${b.name} — ${b.blurb}">${icon}</span>`;
+            return `<span class="${cls}" title="${b.name}: ${b.blurb}">${icon}</span>`;
         }).join('');
         return `<div class="driver-card-badges">${chips}</div>`;
     }
@@ -1665,7 +1665,7 @@ function setDriverSEO(d, rating) {
     if (d.teams?.name) bits.push(d.teams.name);
     if (d.manufacturers?.name) bits.push(d.manufacturers.name);
     if (rating?.rating) bits.push(`${Math.round(rating.rating)} ELO`);
-    const tail = bits.length ? ` — ${bits.join(' · ')}.` : '.';
+    const tail = bits.length ? `: ${bits.join(' · ')}.` : '.';
     const desc = `${num}${d.display_name}${tail} Career stats, ELO rating, race history and season form in GTEC, the Gran Turismo 7 (GT7) endurance championship.`;
     const title = `${d.display_name} | GTEC Driver`;
     const img = d.photo_url || 'https://sparkstheory.co.uk/endurance/assets/og-card.png';
@@ -1880,7 +1880,7 @@ async function showProfile() {
         const mfr = driver.manufacturers;
         // A solo driver picks their own Gr.3 car from the marque's range.
         const car = GTEC_CARS.forDriver(driver.id, driver.current_team_id, mfr.car_name);
-        tags.push(`${esc(mfr.name)}${car ? '<span style="color:var(--muted);font-size:0.8em"> — ' + esc(car) + '</span>' : ''}`);
+        tags.push(`${esc(mfr.name)}${car ? '<span style="color:var(--muted);font-size:0.8em"> · ' + esc(car) + '</span>' : ''}`);
     }
     if (driver.joined_at) tags.push(`Since ${esc(driver.joined_at.slice(0,4))}`);
     if (driver.willing_host) tags.push('<span style="color:#ffd166">🎛️</span> Lobby Host');
@@ -2199,7 +2199,7 @@ async function showProfile() {
                             const bonuses = [r.pole_point ? 'Pole' : '', r.fastest_lap_point ? 'FL' : ''].filter(Boolean).join(' · ');
                             return `<tr>
                                 <td>
-                                    <strong>R${ev?.round ?? '?'} — ${esc(ev?.name)}</strong>
+                                    <strong>R${ev?.round ?? '?'} · ${esc(ev?.name)}</strong>
                                     ${bonuses ? `<span style="font-size:0.7rem;color:var(--gold);margin-left:0.4rem">${bonuses}</span>` : ''}
                                 </td>
                                 <td class="muted">${esc(ev?.seasons?.year)}</td>
@@ -2322,7 +2322,7 @@ async function showProfile() {
             ${historyHTML}
             ${disciplineHTML}
 
-            ${!seasons.length && !history.length && !discItems.length ? `<div class="empty-msg" style="margin-top:1rem">No race history yet — check back after the first event.</div>` : ''}
+            ${!seasons.length && !history.length && !discItems.length ? `<div class="empty-msg" style="margin-top:1rem">No race history yet. Check back after the first event.</div>` : ''}
         </div>`;
 
     hydrateCrests();

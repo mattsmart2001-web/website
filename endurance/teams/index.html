@@ -425,7 +425,7 @@ async function showListing() {
         <div class="team-card" data-search="${esc(search)}" data-name="${esc(t.name)}" data-points="${pts}" data-mfr="${esc(mfr?.name || '')}" onclick="location.href='/endurance/teams/?slug=${esc(t.slug)}'" style="${mfr?.brand_color ? `border-top-color:${esc(mfr.brand_color)}` : ''}">
             ${t.banner_url ? `<img class="team-card-banner" src="${esc(t.banner_url)}" alt="">` : ''}
             ${mfr?.logo_url ? `<img class="team-card-logo-bg" src="${esc(mfr.logo_url)}" alt="" aria-hidden="true">` : ''}
-            ${mfr ? `<div class="team-card-mfr">${mfrBadge(mfr.logo_url, mfr.brand_color, mfr.name)}${esc(mfr.name)}${car ? '<span style="color:var(--muted);font-size:0.8em"> — ' + esc(car) + '</span>' : ''}</div>` : ''}
+            ${mfr ? `<div class="team-card-mfr">${mfrBadge(mfr.logo_url, mfr.brand_color, mfr.name)}${esc(mfr.name)}${car ? '<span style="color:var(--muted);font-size:0.8em"> · ' + esc(car) + '</span>' : ''}</div>` : ''}
             <div class="team-card-name-row">
                 <span class="crest-slot team-card-crest" data-crest-name="${esc(t.name)}" data-crest-size="34" aria-hidden="true"></span>
                 <div class="team-card-name">${esc(t.name)}</div>
@@ -648,7 +648,7 @@ async function showProfile() {
         const mfr = team.manufacturers;
         const badge = mfrBadge(mfr.logo_url, mfr.brand_color, mfr.name);
         const car = GTEC_CARS.forTeam(team.id, mfr.car_name);
-        tags.push(`${badge}${esc(mfr.name)}${car ? '<span style="color:var(--muted);font-size:0.8em"> — ' + esc(car) + '</span>' : ''}`);
+        tags.push(`${badge}${esc(mfr.name)}${car ? '<span style="color:var(--muted);font-size:0.8em"> · ' + esc(car) + '</span>' : ''}`);
     }
     if (team.home_country) tags.push(`${flag(team.home_country)} ${esc(team.home_country)}`);
     if (team.founded_on)   tags.push(`Est. ${esc(team.founded_on.slice(0,4))}`);
@@ -763,7 +763,7 @@ async function showProfile() {
             ${rosterHTML}
             ${historyHTML}
 
-            ${!standings.length && !drivers.length ? `<div class="empty-msg">No data yet — check back after the first race.</div>` : ''}
+            ${!standings.length && !drivers.length ? `<div class="empty-msg">No data yet. Check back after the first race.</div>` : ''}
         </div>`;
     hydrateCrests();
 }

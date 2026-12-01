@@ -42,7 +42,7 @@
         const t = tierFor(rating);
         if (!t) return '';
         const provisional = !!opts.provisional;
-        const title = `${t.name} · ${t.min}–${t.max} ${provisional ? '(provisional — DR / SR seed)' : 'Elo'}`;
+        const title = `${t.name} · ${t.min}–${t.max} ${provisional ? '(provisional, DR / SR seed)' : 'Elo'}`;
         return `<span class="elo-tier elo-tier-${t.key}${provisional ? ' elo-tier-provisional' : ''}" title="${title}">${t.name}${provisional ? ' *' : ''}</span>`;
     }
 

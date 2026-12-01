@@ -229,8 +229,8 @@
         const cls      = 'gtec-badge' + (locked ? ' gtec-badge-locked' : '') + (artwork ? ' gtec-badge-artwork' : '');
         const iconCls  = 'gtec-badge-icon' + (artwork ? ' gtec-badge-artwork' : '');
         const title    = locked
-            ? `${b.name} — ${b.blurb}${progress != null ? ` · ${Math.round(progress * 100)}%` : ''}`
-            : `${b.name} — ${b.blurb}`;
+            ? `${b.name}: ${b.blurb}${progress != null ? ` · ${Math.round(progress * 100)}%` : ''}`
+            : `${b.name}: ${b.blurb}`;
         const ring = locked && progress != null && progress > 0
             ? `<span class="gtec-badge-progress" style="--p:${(progress * 100).toFixed(1)}"></span>`
             : '';
@@ -337,7 +337,7 @@
 
         const total  = ordered.length;
         const footer = earnedCount === 0
-            ? `<div class="gtec-badge-next">No circuit badges yet — finish a race to claim your first.</div>`
+            ? `<div class="gtec-badge-next">No circuit badges yet. Finish a race to claim your first.</div>`
             : earnedCount === total
                 ? `<div class="gtec-badge-next">Every circuit conquered. Untouchable.</div>`
                 : `<div class="gtec-badge-next">🏁 <strong>${earnedCount} / ${total}</strong> circuits visited</div>`;
@@ -411,7 +411,7 @@
             ? `${done} / ${nextRung.threshold} ${cat.statLabel} to ${nextRung.name}`
             : 'Top of the ladder';
         return `
-            <div class="gtec-cab-ladder" title="${top.name} — ${top.blurb || ''}">
+            <div class="gtec-cab-ladder" title="${top.name}: ${top.blurb || ''}">
                 <span class="gtec-cab-ladder-icon">${iconMarkup(top.icon)}</span>
                 <span class="gtec-cab-ladder-body">
                     <span class="gtec-cab-ladder-cat">${label}</span>
@@ -424,7 +424,7 @@
 
     function cabTile(b) {
         return `
-            <div class="gtec-cab-tile" title="${b.name} — ${b.blurb || ''}">
+            <div class="gtec-cab-tile" title="${b.name}: ${b.blurb || ''}">
                 <span class="gtec-cab-tile-icon">${iconMarkup(b.icon)}</span>
                 <span class="gtec-cab-tile-name">${b.name}</span>
             </div>`;
@@ -466,7 +466,7 @@
             circuitMeta  = `${done.length} of ${tracks.length}`;
             circuitBody  = `<div class="gtec-cab-set">${tracks.map(b => {
                 const on = badgeIsEarned(circuits, b, stats);
-                return `<div class="gtec-cab-track${on ? '' : ' locked'}" title="${on ? b.name : b.name + ' — not yet raced'}">
+                return `<div class="gtec-cab-track${on ? '' : ' locked'}" title="${on ? b.name : b.name + ', not yet raced'}">
                     <span class="gtec-cab-track-icon">${iconMarkup(b.icon)}</span>
                     <span class="gtec-cab-track-name">${b.name}</span>
                 </div>`;

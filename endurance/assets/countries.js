@@ -88,7 +88,7 @@ window.GTEC_COUNTRIES = [
 
 window.gtecCountryOptions = function (selected) {
     const sel = (selected || '').toUpperCase();
-    const head = `<option value="">— Select country —</option>`;
+    const head = `<option value="">Select country</option>`;
     return head + window.GTEC_COUNTRIES.map(c =>
         `<option value="${c.code}"${c.code === sel ? ' selected' : ''}>${c.label || c.code} ${c.name}</option>`
     ).join('');

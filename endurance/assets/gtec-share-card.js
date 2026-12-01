@@ -448,7 +448,7 @@
                     <div class="gtec-share-title">Share Driver Card</div>
                     <button class="gtec-share-close" data-act="close" aria-label="Close">✕</button>
                 </div>
-                <div class="gtec-share-preview"><img src="${previewUrl}" alt="${escAttr(driver.display_name || 'Driver')} — GTEC"></div>
+                <div class="gtec-share-preview"><img src="${previewUrl}" alt="${escAttr(driver.display_name || 'Driver')} · GTEC"></div>
                 <div class="gtec-share-actions">
                     ${supportsShare ? `<button class="gtec-share-action primary" data-act="share">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
@@ -537,7 +537,7 @@
                 try {
                     const file = new File([blob], fname, { type: 'image/png' });
                     await navigator.share({
-                        title: `${driver.display_name} — GTEC`,
+                        title: `${driver.display_name} · GTEC`,
                         text:  `Check out my GTEC driver profile.`,
                         files: [file],
                         url:   url,

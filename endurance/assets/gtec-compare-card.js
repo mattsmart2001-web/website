@@ -321,7 +321,7 @@
                     <div class="gtec-cc-title">Share Comparison</div>
                     <button class="gtec-cc-close" data-act="close" aria-label="Close">✕</button>
                 </div>
-                <div class="gtec-cc-preview" style="aspect-ratio:${cardW} / ${cardH}"><img src="${previewUrl}" alt="${escAttr(a.display_name)} vs ${escAttr(b.display_name)} — GTEC"></div>
+                <div class="gtec-cc-preview" style="aspect-ratio:${cardW} / ${cardH}"><img src="${previewUrl}" alt="${escAttr(a.display_name)} vs ${escAttr(b.display_name)} · GTEC"></div>
                 <div class="gtec-cc-actions">
                     ${supportsShare ? `<button class="gtec-cc-action primary" data-act="share">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
@@ -404,7 +404,7 @@
                 try {
                     const file = new File([blob], fname, { type: 'image/png' });
                     await navigator.share({
-                        title: `${a.display_name} vs ${b.display_name} — GTEC`,
+                        title: `${a.display_name} vs ${b.display_name} · GTEC`,
                         text: `Head-to-head: ${a.display_name} vs ${b.display_name} on GTEC.`,
                         files: [file],
                         url,

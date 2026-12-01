@@ -770,7 +770,7 @@
                 <div class="contact-modal-title">Contact Admin</div>
                 <button class="contact-modal-close" onclick="closeContactModal()" aria-label="Close">×</button>
             </div>
-            <p class="contact-modal-sub">Race dispute, scheduling issue, or anything else — admins will see this and reply in your portal inbox below.</p>
+            <p class="contact-modal-sub">Race dispute, scheduling issue, or anything else. Admins will see this and reply in your portal inbox below.</p>
             <div class="form-group">
                 <label class="field-label">Subject</label>
                 <input type="text" id="contact-subject" placeholder="e.g. Incident in Round 3, split 1">
@@ -868,11 +868,11 @@
             <p class="form-hint" style="margin-bottom:1rem">Contact under braking, a punt, unsafe rejoin. Describe it and link your clips. The stewards review it privately; you'll see the verdict here and in your inbox. Reporting stays open for 48 hours after a round ends, then closes.</p>
             <div class="form-group" style="margin-bottom:0.8rem">
                 <label class="field-label">Event <span style="color:#fca5a5">*</span></label>
-                <select id="inc-event" required onchange="onIncidentEventChange()"><option value="">— select an event you raced —</option></select>
+                <select id="inc-event" required onchange="onIncidentEventChange()"><option value="">Select an event you raced</option></select>
             </div>
             <div class="form-group" style="margin-bottom:0.8rem">
                 <label class="field-label">Driver involved <span style="color:#fca5a5">*</span></label>
-                <select id="inc-accused" required><option value="">— pick a driver —</option></select>
+                <select id="inc-accused" required><option value="">Pick a driver</option></select>
             </div>
             <div class="form-group" style="margin-bottom:0.8rem">
                 <label class="field-label">What happened? <span style="color:#fca5a5">*</span></label>
@@ -1153,7 +1153,7 @@
             <div class="form-group">
                 <label class="field-label">Console</label>
                 <select id="field-hw-console">
-                    <option value="">— not set —</option>
+                    <option value="">Not set</option>
                     <option value="PS4">PS4</option>
                     <option value="PS4 Pro">PS4 Pro</option>
                     <option value="PS5">PS5</option>
@@ -1163,7 +1163,7 @@
             <div class="form-group">
                 <label class="field-label">Wheel or Controller</label>
                 <select id="field-hw-input" onchange="onHardwareInputChange()">
-                    <option value="">— not set —</option>
+                    <option value="">Not set</option>
                     <option value="wheel">Wheel</option>
                     <option value="controller">Controller</option>
                 </select>
@@ -1633,7 +1633,7 @@ async function submitContactMessage() {
     if (urlInput && !/^https?:\/\//i.test(urlInput)) {
         toast('Incident link should start with http:// or https://', 'error'); return;
     }
-    if (!driverId) { toast('Profile not loaded yet — try again in a moment.', 'error'); return; }
+    if (!driverId) { toast('Profile not loaded yet, try again in a moment.', 'error'); return; }
 
     btn.disabled = true; btn.textContent = 'Sending…';
     const { data: authData } = await sb.auth.getUser();
@@ -1651,7 +1651,7 @@ async function submitContactMessage() {
     await sb.from('message_thread_posts').insert({ message_id: newMsg.id, sender_type: 'driver', sender_id: userId, content: message });
     closeContactModal();
     await loadInbox(driverId);
-    toast('Message sent — replies appear in your inbox.', 'success');
+    toast('Message sent. Replies appear in your inbox.', 'success');
 }
 
 async function changePassword() {
@@ -1688,7 +1688,7 @@ async function deleteMyAccount() {
         'Delete your account?\n\n' +
         'Your login access will be removed permanently. ' +
         'Your race history and driver profile will remain in the championship records.\n\n' +
-        'If you change your mind, contact an admin — you can be re-invited at any time.\n\n' +
+        'If you change your mind, contact an admin. You can be re-invited at any time.\n\n' +
         'This cannot be undone.'
     );
     if (!confirmed) return;
@@ -2122,7 +2122,7 @@ async function loadStanding(driverId) {
     const rt = ratingRes.data;
 
     const card = document.getElementById('card-standing');
-    document.getElementById('standing-season-label').textContent = `${season.name} — Season Standing`;
+    document.getElementById('standing-season-label').textContent = `${season.name} · Season Standing`;
 
     if (st) {
         const dedNote = dedAmount
@@ -2294,7 +2294,7 @@ async function loadUpcoming(driverId) {
 async function toggleAbsence(eventId, driverId, checkbox) {
     if (checkbox.checked) {
         const { error } = await sb.from('driver_event_absences').upsert({ driver_id: driverId, event_id: eventId }, { onConflict: 'driver_id,event_id' });
-        if (error) { toast('Could not save — please try again.', 'error'); checkbox.checked = false; return; }
+        if (error) { toast('Could not save, please try again.', 'error'); checkbox.checked = false; return; }
     } else {
         // `reason IS NULL` keeps this to the driver's own flag. RLS enforces
         // the same thing, so an admin row survives either way, but matching
@@ -2303,7 +2303,7 @@ async function toggleAbsence(eventId, driverId, checkbox) {
         const { data, error } = await sb.from('driver_event_absences').delete()
             .eq('driver_id', driverId).eq('event_id', eventId).is('reason', null)
             .select('event_id');
-        if (error) { toast('Could not save — please try again.', 'error'); checkbox.checked = true; return; }
+        if (error) { toast('Could not save, please try again.', 'error'); checkbox.checked = true; return; }
         if (!data?.length) {
             toast('An admin has marked you unavailable for this round. Contact admin if you think this is wrong.', 'error');
             checkbox.checked = true;
@@ -2533,7 +2533,7 @@ async function loadHostScreenshots(driverId) {
         }).join('');
         return `
             <div class="host-ss-event">
-                <div class="host-ss-event-title">R${ev.round} — ${esc(ev.name)} · Split ${r.lobby_number}</div>
+                <div class="host-ss-event-title">R${ev.round} · ${esc(ev.name)} · Split ${r.lobby_number}</div>
                 <div class="host-ss-event-meta">${fmtDate(ev.starts_at)}</div>
                 <div class="host-ss-slots">${slotsHTML}</div>
             </div>`;
@@ -2784,11 +2784,11 @@ async function loadIncidents(driverId) {
     card.style.display = '';
 
     const evSel = document.getElementById('inc-event');
-    evSel.innerHTML = '<option value="">— select an event you raced —</option>' +
+    evSel.innerHTML = '<option value="">Select an event you raced</option>' +
         events.map(e => `<option value="${esc(e.id)}">Round ${e.round ?? '—'} · ${esc(e.name)}</option>`).join('');
 
     const accSel = document.getElementById('inc-accused');
-    accSel.innerHTML = '<option value="">— pick a driver —</option>' +
+    accSel.innerHTML = '<option value="">Pick a driver</option>' +
         (roster || []).filter(d => d.id !== driverId).map(d =>
             `<option value="${esc(d.id)}">${esc(d.display_name)}${d.psn_id ? ' (' + esc(d.psn_id) + ')' : ''}</option>`).join('');
 
@@ -2998,7 +2998,7 @@ async function init() {
     const myCar = GTEC_CARS.forDriver(driver.id, driver.current_team_id, driver.manufacturers?.car_name);
     const affiliation = [
         driver.teams?.name   ? { text: `${driver.teams.name}${isTeamLeader ? ' <span class="pill-leader-inline">★ Leader</span>' : ''}`, raw: true } : null,
-        driver.manufacturers?.name ? { text: driver.manufacturers.name + (myCar ? ' — ' + myCar : '') } : null,
+        driver.manufacturers?.name ? { text: driver.manufacturers.name + (myCar ? ' · ' + myCar : '') } : null,
     ].filter(Boolean);
 
     document.getElementById('profile-tags').innerHTML =
@@ -3078,7 +3078,7 @@ async function initPushUI(driverId) {
             btn.addEventListener('click', () => {
                 const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
                 toast(isIOS
-                    ? 'On iPhone: tap Share, then "Add to Home Screen" — then open GTEC from your home screen to turn on push notifications.'
+                    ? 'On iPhone: tap Share, then "Add to Home Screen", then open GTEC from your home screen to turn on push notifications.'
                     : 'Push notifications aren\'t supported in this browser.', 'error');
             });
         }
@@ -3088,7 +3088,7 @@ async function initPushUI(driverId) {
     async function refresh() {
         const sub = await window.gtecPush.getSubscription();
         btn.classList.toggle('active', !!sub);
-        btn.title = sub ? 'Push notifications on — click to disable' : 'Enable push notifications for split assignments';
+        btn.title = sub ? 'Push notifications on, click to disable' : 'Enable push notifications for split assignments';
     }
     await refresh();
 
@@ -3158,7 +3158,7 @@ async function loadTeamCard(driver) {
             </div>
             <div class="team-info-item">
                 <div class="ti-label">Manufacturer</div>
-                <div class="ti-value">${mfr?.name ? esc(mfr.name) + (teamCar ? ' — ' + esc(teamCar) : '') : '—'}</div>
+                <div class="ti-value">${mfr?.name ? esc(mfr.name) + (teamCar ? ' · ' + esc(teamCar) : '') : '—'}</div>
             </div>
             <div class="team-info-item">
                 <div class="ti-label">Home</div>
@@ -3469,7 +3469,7 @@ const APPROVAL_COOLDOWN = 60;
 async function approveRequest(requestId) {
     if (_pendingApprovals[requestId]) return;
     if (Object.keys(_pendingApprovals).length > 0) {
-        toast('One approval is already pending — undo or wait for it to confirm before approving another driver.', 'info');
+        toast('One approval is already pending. Undo or wait for it to confirm before approving another driver.', 'info');
         return;
     }
     const row = document.querySelector(`[data-request-id="${requestId}"]`);
