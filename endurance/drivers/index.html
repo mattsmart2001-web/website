@@ -798,6 +798,31 @@
         }
 
         /* Discipline */
+        /* Three strikes. The unspent wheels stay on show, greyed, so the
+           count reads as "two of three" rather than just "two". */
+        .strikes-box {
+            display: flex; flex-direction: column; gap: 0.4rem;
+            padding: 0.8rem 0.95rem; margin-bottom: 0.9rem;
+            background: rgba(255,255,255,0.025);
+            border: 1px solid var(--border); border-left: 3px solid var(--gold);
+            border-radius: 10px;
+        }
+        .strikes-box-out { border-left-color: #f87171; background: rgba(248,113,113,0.06); }
+        .strikes-head { display: flex; align-items: center; gap: 0.7rem; flex-wrap: wrap; }
+        .strikes-label {
+            font-family: 'Orbitron', sans-serif; font-size: 0.58rem; font-weight: 700;
+            letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted);
+        }
+        .strikes-wheels { display: inline-flex; align-items: center; gap: 0.3rem; }
+        .strike-wheel { width: 26px; height: 26px; object-fit: contain; display: block; }
+        .strike-dot   { font-size: 20px; line-height: 26px; color: var(--gold); }
+        .strike-spent { opacity: 0.18; filter: grayscale(1); }
+        .strikes-count {
+            font-family: 'Orbitron', sans-serif; font-size: 0.6rem; font-weight: 700;
+            letter-spacing: 0.1em; color: var(--gold); font-variant-numeric: tabular-nums;
+        }
+        .strikes-box-out .strikes-count { color: #fca5a5; }
+        .strikes-note { font-size: 0.8rem; color: var(--muted); line-height: 1.5; }
         .discipline-list { display: flex; flex-direction: column; gap: 0.65rem; }
         .disc-row {
             background: var(--bg-1);
@@ -1785,7 +1810,7 @@ async function showProfile() {
     document.title = `${driver.display_name} | GTEC`;
 
     // Season career stats + rating history in parallel with race history
-    const [seasonsRes, ratingRes, currentRatingRes, historyRes, penaltiesRes, stewardRes, seasonStakes, hostCountRes, dedRes, streamLinkRes, seasonCardsRes, sprintCupRes] = await Promise.all([
+    const [seasonsRes, ratingRes, currentRatingRes, historyRes, penaltiesRes, stewardRes, seasonStakes, hostCountRes, dedRes, streamLinkRes, seasonCardsRes, sprintCupRes, strikeRes] = await Promise.all([
         sb.from('driver_standings').select('*').eq('driver_id', driver.id).order('season_year', { ascending: false }),
         sb.from('driver_ratings').select('rating_before, rating_after, delta, event_id, events(round, name)').eq('driver_id', driver.id).order('created_at'),
         sb.from('driver_current_ratings').select('rating, peak_rating').eq('driver_id', driver.id).maybeSingle(),
@@ -1825,6 +1850,9 @@ async function showProfile() {
         // no sprints, so the column below simply never appears for it.
         sb.from('sprint_cup_standings').select('season_id, season_year, points, races, wins')
             .eq('driver_id', driver.id),
+        // Three strikes (237). Warnings in the live season, net of the
+        // two-clean-rounds decay, plus whether a round is owed.
+        sb.rpc('driver_strike_state', { p_driver_id: driver.id }),
     ]);
 
     // 1st, 2nd, 3rd, 4th ... 11th, 12th, 13th, 21st.
@@ -2531,9 +2559,36 @@ async function showProfile() {
         })),
     ].sort((a, b) => new Date(b.when) - new Date(a.when));
 
-    const disciplineHTML = discItems.length ? `
+    /* Three strikes (237). A warning is a strike, three means a round
+       missed, and two clean rounds take one back off. Shown as wheels
+       so it reads at a glance, with the empty ones left in place: how
+       close somebody is to a ban is the point of it. */
+    const strike = strikeRes?.data || {};
+    const strikeCount = Math.min(Number(strike.strikes) || 0, 3);
+    const strikesHTML = strikeCount > 0 ? `
+        <div class="strikes-box${strike.ban_due ? ' strikes-box-out' : ''}">
+            <div class="strikes-head">
+                <span class="strikes-label">Strikes</span>
+                <span class="strikes-wheels" role="img" aria-label="${strikeCount} of 3 strikes">
+                    ${[1,2,3].map(i => `<img src="/endurance/assets/badges/strike.png" alt=""
+                        class="strike-wheel${i > strikeCount ? ' strike-spent' : ''}"
+                        onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:this.className.replace('strike-wheel','strike-dot'),textContent:'\\u25CF'}))">`).join('')}
+                </span>
+                <span class="strikes-count">${strikeCount} of 3</span>
+            </div>
+            <div class="strikes-note">${
+                strike.ban_due
+                    ? `Three strikes. ${esc(driver.display_name)} sits out${strike.ban_round ? ` Round ${strike.ban_round}` : ' a round'}, and the slate is wiped afterwards.`
+                    : strike.ban_pending_round
+                        ? `Sitting out Round ${strike.ban_pending_round}. The slate is wiped once that round has been and gone.`
+                        : `A warning is a strike and three means a round missed. Two clean rounds take one back off${(Number(strike.clean_streak) || 0) === 1 ? ', and one has already been banked' : ''}.`
+            }</div>
+        </div>` : '';
+
+    const disciplineHTML = (discItems.length || strikesHTML) ? `
         <div class="section">
             <div class="section-title">Discipline</div>
+            ${strikesHTML}
             <div class="discipline-list">
                 ${discItems.map(d => {
                     const dateStr = d.when ? new Date(d.when).toLocaleDateString('en-GB', { day:'numeric', month:'short', year:'numeric' }) : '';

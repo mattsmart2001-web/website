@@ -150,6 +150,21 @@
         .split-stop { min-width: 96px; flex: 0 0 auto; background: rgba(255,255,255,0.025); border: 1px solid var(--border); border-radius: 8px; padding: 0.65rem 0.75rem; text-align: center; }
         /* The first stop of a new season: gold edge and a season tag, so
            the seam shows and two R1s cannot be mistaken for each other. */
+        /* Three strikes (237). Unspent wheels stay visible but greyed,
+           so the row reads as "two of three" rather than just "two". */
+        .strikes-box { display: flex; flex-direction: column; gap: 0.45rem; padding: 0.85rem 1rem;
+            background: rgba(255,255,255,0.025); border: 1px solid var(--border);
+            border-left: 3px solid var(--gold); border-radius: 10px; }
+        .strikes-box-out { border-left-color: #f87171; background: rgba(248,113,113,0.06); }
+        .strikes-head { display: flex; align-items: center; gap: 0.7rem; flex-wrap: wrap; }
+        .strikes-wheels { display: inline-flex; align-items: center; gap: 0.3rem; }
+        .strike-wheel { width: 30px; height: 30px; object-fit: contain; display: block; }
+        .strike-dot { font-size: 22px; line-height: 30px; color: var(--gold); }
+        .strike-spent { opacity: 0.18; filter: grayscale(1); }
+        .strikes-count { font-family: 'Orbitron', sans-serif; font-size: 0.62rem; font-weight: 700;
+            letter-spacing: 0.1em; color: var(--gold); font-variant-numeric: tabular-nums; }
+        .strikes-box-out .strikes-count { color: #fca5a5; }
+        .strikes-note { font-size: 0.84rem; color: var(--muted); line-height: 1.55; }
         .split-stop-newseason { border-left: 2px solid var(--gold); }
         .split-stop-season { font-family: 'Orbitron', sans-serif; font-size: 0.58rem; font-weight: 700; letter-spacing: 0.1em; color: var(--gold); margin-bottom: 0.2rem; }
         .split-stop-circuit { font-size: 0.65rem; font-weight: 600; color: var(--muted); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 0.35rem; }
@@ -949,6 +964,14 @@
             <div id="elo-tier-el"></div>
             <div id="elo-delta-el"></div>
         </div>
+    </div>
+
+
+    <!-- Three strikes. Only shown to a driver who has one: nobody
+         needs a nil return staring at them every time they log in. -->
+    <div class="card" id="card-strikes" style="display:none">
+        <div class="card-title">Strikes</div>
+        <div id="strikes-body"></div>
     </div>
 
 
@@ -2950,6 +2973,38 @@ async function submitIncident(e) {
 // in each round, with promotion/relegation indicators between stops.
 // Only shown once they've raced 2+ rounds. Sorted by round number
 // (always present) rather than starts_at (which may not be).
+/** Three strikes (237), the driver's own.
+ *
+ *  Written to them rather than about them, and it spells the rule out,
+ *  because the first a driver hears of this should not be a round they
+ *  are not allowed to race in. */
+async function loadStrikes(driverId) {
+    const { data: st } = await sb.rpc('driver_strike_state', { p_driver_id: driverId });
+    const n = Math.min(Number(st?.strikes) || 0, 3);
+    if (!n) return;
+
+    const wheels = [1, 2, 3].map(i =>
+        `<img src="/endurance/assets/badges/strike.png" alt="" class="strike-wheel${i > n ? ' strike-spent' : ''}"
+          onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:this.className.replace('strike-wheel','strike-dot'),textContent:'●'}))">`).join('');
+
+    const clean = Number(st.clean_streak) || 0;
+    const note = st.ban_due
+        ? `That is three. You sit out${st.ban_round ? ` Round ${st.ban_round}` : ' the next round'}. Once it has been and gone your slate is wiped and you start again on none.`
+        : st.ban_pending_round
+            ? `You are sitting out Round ${st.ban_pending_round}. Your slate is wiped once that round is done.`
+            : `A warning is a strike. Three and you miss a round. Two clean rounds take one back off${clean === 1 ? ', and you have one banked already' : ''}.`;
+
+    document.getElementById('strikes-body').innerHTML = `
+        <div class="strikes-box${st.ban_due ? ' strikes-box-out' : ''}">
+            <div class="strikes-head">
+                <span class="strikes-wheels" role="img" aria-label="${n} of 3 strikes">${wheels}</span>
+                <span class="strikes-count">${n} of 3</span>
+            </div>
+            <div class="strikes-note">${note}</div>
+        </div>`;
+    document.getElementById('card-strikes').style.display = '';
+}
+
 async function loadSplitJourney(driverId) {
     const { data: rows } = await sb.from('result_drivers')
         .select('results(entries(lobby_number), events(round, name, kind, circuit_name, seasons(year)))')
@@ -3143,6 +3198,7 @@ async function init() {
     loadMyLaps();
     loadIncidents(driver.id);
     loadSplitJourney(driver.id);
+    loadStrikes(driver.id);
     // Stamp "last seen" for the admin roster view (fire and forget).
     sb.rpc('touch_last_seen').then(() => {});
     loadInbox(driver.id);

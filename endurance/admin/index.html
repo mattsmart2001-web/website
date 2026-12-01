@@ -1440,6 +1440,40 @@ function copyObsDriverLink() {
     navigator.clipboard.writeText(url).then(() => toast('Link copied to clipboard.', 'success'));
 }
 
+/* Three strikes (237): recording a ban, calling it off, and marking it
+   served. None of these touch entries or splits. Taking the driver out
+   of the round is a deliberate act admin performs in the Splits panel,
+   so nobody is ever removed from a race by a side effect. */
+async function recordBan(driverId, driverName, round) {
+    const { data: season } = await sb.from('seasons').select('id').eq('is_active', true).maybeSingle();
+    if (!season) { toast('No active season.', 'error'); return; }
+    const r = prompt(`Which round does ${driverName} sit out?`, round || '');
+    const n = parseInt(r, 10);
+    if (!Number.isInteger(n)) return;
+    const note = prompt('Note (optional) — what it was for:', '') || null;
+    const { error } = await sb.from('driver_round_bans')
+        .insert({ driver_id: driverId, season_id: season.id, round: n, note });
+    if (error) { toast(error.message, 'error'); return; }
+    toast(`${driverName} is down to sit out Round ${n}. Remove them from that round's entries yourself.`, 'success');
+    renderDashboard();
+}
+
+async function markBanServed(banId, driverName) {
+    if (!confirm(`Has ${driverName} sat their round out?\n\nThis wipes their strikes back to zero.`)) return;
+    const { error } = await sb.from('driver_round_bans').update({ served: true }).eq('id', banId);
+    if (error) { toast(error.message, 'error'); return; }
+    toast(`${driverName}'s slate is wiped.`, 'success');
+    renderDashboard();
+}
+
+async function cancelBan(banId, driverName) {
+    if (!confirm(`Call off ${driverName}'s ban?\n\nTheir strikes stay exactly as they are, so they will still show as owing a round.`)) return;
+    const { error } = await sb.from('driver_round_bans').delete().eq('id', banId);
+    if (error) { toast(error.message, 'error'); return; }
+    toast('Ban called off.', 'success');
+    renderDashboard();
+}
+
 function formatBytes(bytes) {
     if (!bytes) return '0 MB';
     const mb = bytes / (1024 * 1024);
@@ -1462,7 +1496,63 @@ async function renderDashboard() {
         sb.rpc('admin_storage_usage'),
     ]);
 
-    const { data: activeSeason } = await sb.from('seasons').select('name,year').eq('is_active', true).maybeSingle();
+    const { data: activeSeason } = await sb.from('seasons').select('id,name,year').eq('is_active', true).maybeSingle();
+
+    /* Three strikes (237). Nothing is enforced automatically, so this
+       is the whole of the enforcement: admin is told who owes a round
+       and decides. It sits at the top of the dashboard because a ban
+       that nobody notices is the same as no ban at all. */
+    const { data: board } = await sb.rpc('season_strike_board', {});
+    const strikeRows = board || [];
+    const owing = strikeRows.filter(r => r.ban_due);
+    const pendingBans = activeSeason
+        ? (await sb.from('driver_round_bans')
+             .select('id, driver_id, round, served, note')
+             .eq('season_id', activeSeason.id).eq('served', false)).data || []
+        : [];
+    const pendingBy = Object.fromEntries(pendingBans.map(b => [b.driver_id, b]));
+
+    const wheels = n => [1,2,3].map(i =>
+        `<span style="display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:3px;background:${i <= n ? (n >= 3 ? '#f87171' : 'var(--gold)') : 'rgba(255,255,255,0.12)'}"></span>`).join('');
+
+    const strikeBoardHTML = strikeRows.length ? `
+        <div class="table-wrap" style="padding:1.5rem;margin-top:1rem${owing.length ? ';border:1px solid rgba(248,113,113,0.4)' : ''}">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:0.85rem">
+                <div style="font-family:'Orbitron',sans-serif;font-size:0.65rem;letter-spacing:0.3em;text-transform:uppercase;color:var(--muted)">Strikes</div>
+                <div style="font-size:0.82rem;color:${owing.length ? '#fca5a5' : 'var(--muted)'}">${
+                    owing.length
+                        ? `${owing.length} driver${owing.length === 1 ? '' : 's'} owing a round`
+                        : 'Nobody owes a round'}</div>
+            </div>
+            <table><thead><tr>
+                <th>Driver</th><th>Strikes</th><th>Clean run</th><th>Standing</th><th></th>
+            </tr></thead><tbody>
+            ${strikeRows.map(r => {
+                const pend = pendingBy[r.driver_id];
+                const standing = r.ban_due && !pend
+                    ? `<span class="badge" style="background:rgba(248,113,113,0.15);color:#fca5a5;border:1px solid rgba(248,113,113,0.35)">Owes Round ${r.ban_round ?? '?'}</span>`
+                    : pend
+                        ? `<span class="badge badge-gold">Sitting out Round ${pend.round}</span>`
+                        : '<span class="td-muted">Racing</span>';
+                const action = pend
+                    ? `<button class="btn-icon" title="They have sat the round out. Wipes their strikes to zero." onclick="markBanServed('${pend.id}','${esc(r.driver_name)}')">Mark Served</button>
+                       <button class="btn-icon danger" title="Call the ban off and leave their strikes where they are" onclick="cancelBan('${pend.id}','${esc(r.driver_name)}')">Cancel</button>`
+                    : r.ban_due
+                        ? `<button class="btn btn-primary" onclick="recordBan('${r.driver_id}','${esc(r.driver_name)}',${r.ban_round ?? 'null'})">Record Ban</button>`
+                        : '';
+                return `<tr>
+                    <td><strong>${esc(r.driver_name)}</strong></td>
+                    <td>${wheels(r.strikes)} <span class="td-muted" style="font-size:0.78rem">${r.strikes} of 3</span></td>
+                    <td class="td-muted" style="font-size:0.8rem">${r.clean_streak === 1 ? '1 round, 1 more clears a strike' : '0'}</td>
+                    <td>${standing}</td>
+                    <td><div class="row-actions" style="justify-content:flex-end">${action}</div></td>
+                </tr>`;
+            }).join('')}
+            </tbody></table>
+            <div style="font-size:0.78rem;color:var(--muted);margin-top:0.85rem;line-height:1.6">
+                A warning is a strike, three means a round missed, two clean rounds take one back off. Nothing is removed from a race automatically: record the ban, take them out of the entries yourself, then mark it served once the round has gone by, which wipes their strikes.
+            </div>
+        </div>` : '';
 
     const storage = storageRes.data;
     const storageTotal = storage?.total_bytes ?? 0;
@@ -1477,6 +1567,7 @@ async function renderDashboard() {
             </div>`).join('');
 
     document.getElementById('content').innerHTML = `
+        ${strikeBoardHTML}
         <div class="stat-grid">
             <div class="stat-card"><div class="stat-card-label">Manufacturers</div><div class="stat-card-value">${mfr.count ?? 0}</div></div>
             <div class="stat-card"><div class="stat-card-label">Seasons</div><div class="stat-card-value">${seasons.count ?? 0}</div></div>
