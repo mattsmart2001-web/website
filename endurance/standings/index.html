@@ -1190,7 +1190,12 @@ function renderTeams(panel) {
    battle chart, because the title is decided on the drivers table. */
 function renderSprintCup(panel) {
     if (!_sprintCup.length) {
-        panel.innerHTML = `<div class="state-msg"><h3>No Sprints Yet</h3><p>The Sprint Cup fills in once the first sprint has been run.</p></div>`;
+        panel.innerHTML = `<div class="state-msg">
+            <h3>The Sprint Cup</h3>
+            <p>Every round opens with a thirty minute one-make sprint. It sets the grid for the
+               feature, its points count towards the championship, and it has this table of its own.</p>
+            <p style="color:var(--muted)">It fills in after the first sprint has been run.</p>
+        </div>`;
         return;
     }
     const leaderPoints = Number(_sprintCup[0].points) || 0;
@@ -2071,8 +2076,14 @@ async function load() {
     _sprintCup = (sprintCup?.data || [])
         .slice()
         .sort((a, b) => (Number(b.points) - Number(a.points)) || (Number(b.wins) - Number(a.wins)));
+    /* The tab is shown for a season that RUNS sprints, not one that has
+       already raced them. The homepage tells drivers the sprints have a
+       cup of their own, so hiding it until the first result makes that a
+       promise the site does not keep. Season one ran no sprints, so it
+       never shows the tab at all. */
+    const seasonHasSprints = (seasonEvents?.data || []).some(e => e.kind === 'sprint');
     const sprintTab = document.getElementById('tab-sprint');
-    if (sprintTab) sprintTab.hidden = !_sprintCup.length;
+    if (sprintTab) sprintTab.hidden = !(seasonHasSprints || _sprintCup.length);
 
     _remaining = new Set((remainingRes.data || []).map(r => r.round)).size;
     const ps = season.points_systems;
