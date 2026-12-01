@@ -3548,6 +3548,18 @@ function eventKindById(id) {
     return (_eventRows || []).find(e => e.id === id)?.kind || 'feature';
 }
 
+/** Is this the feature of a round that also holds a sprint.
+ *
+ *  Those races take their field, their splits and their hosts from the
+ *  sprint by trigger (224), so anything that sets one of those here
+ *  would be undone the next time the sprint changed. An event we have
+ *  no row for answers false, so a panel opened by some other route
+ *  keeps every control rather than quietly losing one. */
+function isPairedFeature(id) {
+    const ev = (_eventRows || []).find(e => e.id === id);
+    return !!ev && ev.kind !== 'sprint' && roundHasSprint(ev);
+}
+
 function setEventSeason(id) { _eventSeasonId = id; renderEvents(); }
 
 async function renderEvents() {
@@ -5277,6 +5289,15 @@ async function viewEventLobbies(eventId, eventName, seasonId) {
     const panel = document.getElementById('event-entries-panel');
     panel.innerHTML = '<div class="loading-state">Loading splits…</div>';
 
+    /* The panel still opens on a paired feature, because almost all of
+       it is that race's own: Notify Drivers sends the feature's host
+       email, Start Race puts its live timing on air, and the room codes
+       and result screenshots belong to it.
+       What is not its own is the splits themselves. Those mirror the
+       sprint, so the controls that would change them are left out
+       rather than offered and then silently undone. */
+    const mirrored = isPairedFeature(eventId);
+
     const { data: entries, error } = await sb.from('entries')
         .select(`
             id, lobby_number, car_number, car_model, status, host_driver_id,
@@ -5442,11 +5463,11 @@ async function viewEventLobbies(eventId, eventName, seasonId) {
                 <td style="font-size:0.78rem">${skillCell}</td>
                 <td>${movePill(d?.id, lobbyNum)}</td>
                 <td><div class="row-actions" style="gap:0.25rem;justify-content:flex-end">
-                    <button class="btn-icon" title="Move entry to a faster split"
+                    ${mirrored ? '' : `<button class="btn-icon" title="Move entry to a faster split"
                         onclick="moveEntryLobby('${en.id}',-1,'${eventId}','${esc(eventName)}','${seasonId}')">↑</button>
                     <button class="btn-icon" title="Move entry to a slower split"
-                        onclick="moveEntryLobby('${en.id}',1,'${eventId}','${esc(eventName)}','${seasonId}')">↓</button>
-                    ${lobbyNum !== 0 && d ? (
+                        onclick="moveEntryLobby('${en.id}',1,'${eventId}','${esc(eventName)}','${seasonId}')">↓</button>`}
+                    ${!mirrored && lobbyNum !== 0 && d ? (
                         en.host_driver_id === d.id
                             ? `<button class="btn-icon" title="Remove as host"
                                 onclick="removeEntryHost('${en.id}','${esc(d.display_name)}','${eventId}','${esc(eventName)}','${seasonId}')">Unhost</button>`
@@ -5456,7 +5477,7 @@ async function viewEventLobbies(eventId, eventName, seasonId) {
                                     : 'Set as host for this split'}"
                                 onclick="setEntryHost('${en.id}','${d.id}','${esc(d.display_name)}','${eventId}','${esc(eventName)}','${seasonId}',${lobbyNum})">Host</button>`
                     ) : ''}
-                    ${lobbyNum !== 0 ? `<button class="btn-icon" title="Unassign entry"
+                    ${!mirrored && lobbyNum !== 0 ? `<button class="btn-icon" title="Unassign entry"
                         onclick="setEntryLobby('${en.id}',null,'${eventId}','${esc(eventName)}','${seasonId}')">×</button>` : ''}
                 </div></td>
             </tr>`;
@@ -5505,14 +5526,17 @@ async function viewEventLobbies(eventId, eventName, seasonId) {
                 <span class="section-card-title">Splits — ${esc(eventName)}</span>
             </div>
             ${toolRow('Splits', `
+                ${mirrored ? '' : `
                 <label for="lobby-size" style="font-size:0.74rem;color:var(--muted)">Size</label>
                 <input type="number" id="lobby-size" value="16" min="2" max="32" title="Drivers per split" style="width:62px;padding:0.44rem 0.5rem;background:var(--bg-2);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:0.85rem">
-                <button class="btn btn-primary" onclick="autoAllocateLobbies('${eventId}','${esc(eventName)}','${seasonId}')">Auto-allocate</button>
-                <button class="btn btn-ghost" onclick="notifyLobbies('${eventId}','${esc(eventName)}','${seasonId}')">Notify Drivers</button>
+                <button class="btn btn-primary" onclick="autoAllocateLobbies('${eventId}','${esc(eventName)}','${seasonId}')">Auto-allocate</button>`}
+                <button class="btn ${mirrored ? 'btn-primary' : 'btn-ghost'}" onclick="notifyLobbies('${eventId}','${esc(eventName)}','${seasonId}')">Notify Drivers</button>
                 <button class="btn btn-ghost" onclick="exportSplitsCsv()">Export CSV</button>
-                <button class="btn-icon danger" onclick="clearAllLobbies('${eventId}','${esc(eventName)}','${seasonId}')">Clear All</button>
+                ${mirrored ? '' : `<button class="btn-icon danger" onclick="clearAllLobbies('${eventId}','${esc(eventName)}','${seasonId}')">Clear All</button>`}
                 <button class="btn-icon danger" title="Remove this event's split-assignment and hosting messages from every driver's inbox — use once the event is over" onclick="deleteLobbyNotifications('${eventId}','${esc(eventName)}','${seasonId}')">Delete Notifications</button>
-            `, 'Sorted by race Elo if available, else by DR / SR. Team-mates stay together.')}
+            `, mirrored
+                 ? 'Splits come from this round’s sprint and follow it automatically. Change them there. Notify Drivers here sends the feature’s own host email, with its settings and the reversed grid.'
+                 : 'Sorted by race Elo if available, else by DR / SR. Team-mates stay together.')}
             ${toolRow('Live timing', `
                 <span id="race-state" class="badge badge-muted" title="Whether live timing is on air for this round's race. Nothing is recorded while it is off, so qualifying never reaches the page.">Race: checking</span>
                 <button class="btn btn-primary" title="Put live timing on air for the race. Press it once, in the twenty minutes before the first split goes green: each split then comes on air by itself at its own green flag, so you do not wait for the other lobbies. It clears everything from qualifying and starts recording from that moment. Press it again to restart after a red flag." onclick="startLiveRace('${eventId}','${esc(eventName)}')">Start Race</button>
