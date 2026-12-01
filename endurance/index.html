@@ -1376,17 +1376,27 @@
                     .replace(/^\s*GTEC\s*/i, '').replace(/^Championship\s*/i, '').trim()
                    || `${lastSeason.year} Season`)
                 : '';
+            /* The copy that names a season.
+
+               All of it was written for season one and only rewritten
+               when a season had finished, so the moment season two went
+               live the page went back to inviting people to apply for
+               season one. It is named from the data now, in both states,
+               and the off-season wording no longer calls it "the first
+               GTEC season", which stops being true after this one. */
+            const cta = document.getElementById('cta-lead');
             if (offSeason) {
                 const eyebrow = document.getElementById('rounds-eyebrow');
                 const lead    = document.getElementById('rounds-lead');
-                const cta     = document.getElementById('cta-lead');
                 if (eyebrow) eyebrow.textContent = `${shortName} · Complete`;
-                if (lead) lead.textContent = 'The first GTEC season took in eight of the most '
-                    + 'demanding circuits in motorsport, across four continents. '
+                if (lead) lead.textContent = `${shortName} is complete. `
                     + 'Next season’s calendar is on the way.';
                 if (cta) cta.textContent = 'Driver and team applications are open now for next '
                     + 'season. Spaces are limited. Submit your application and secure your '
                     + 'place on the grid.';
+            } else if (season && cta) {
+                cta.textContent = `Driver and team applications are open now for ${shortName}. `
+                    + 'Spaces are limited. Submit your application and secure your place on the grid.';
             }
 
             /* The round list.
