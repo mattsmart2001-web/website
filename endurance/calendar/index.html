@@ -1065,7 +1065,21 @@ function openRaceDetails(eventId, eventName) {
            </div>`
         : '';
 
+    /* How long the race is. It was on the card outside and nowhere in
+       here, which is the one thing somebody opening Race Details is
+       most likely to be checking. A lap limit wins over the clock: at
+       Le Mans and the Nurburgring the sprint runs to laps, and the
+       half hour on the event is only what the schedule is built from. */
+    const raceLength = e.lap_limit
+        ? `${e.lap_limit} lap${e.lap_limit === 1 ? '' : 's'}`
+        : (e.duration_hours
+            ? (e.duration_hours < 1
+                ? `${Math.round(e.duration_hours * 60)} minutes`
+                : `${e.duration_hours % 1 === 0 ? e.duration_hours : e.duration_hours} hour${e.duration_hours === 1 ? '' : 's'}`)
+            : null);
+
     const rows = [
+        ['Race Length',        raceLength],
         ['Tyre Wear',          e.tyre_wear],
         ['Fuel Consumption',   e.fuel_consumption],
         ['Time Multiplier',    e.time_multiplier],
