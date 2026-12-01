@@ -6662,7 +6662,7 @@ async function viewEventResults(eventId, eventName, lobbyFilter) {
     let rdMap = {};
     if (resultIds.length) {
         const { data: rds } = await sb.from('result_drivers')
-            .select('result_id, driver_id, finish_position, classified, status, laps_driven, points_awarded, pole_point, fastest_lap_point, fastest_lap_ms')
+            .select('result_id, driver_id, finish_position, classified, status, laps_driven, points_awarded, pole_point, fastest_lap_point, fastest_lap_ms, sprint_points_forfeit')
             .in('result_id', resultIds);
         (rds || []).forEach(rd => { rdMap[`${rd.result_id}|${rd.driver_id}`] = rd; });
     }
@@ -6681,6 +6681,14 @@ async function viewEventResults(eventId, eventName, lobbyFilter) {
 
     const statusOpts = ['classified', 'dnf', 'dc', 'dsq', 'dns', 'withdrawn'];
 
+    /* Sprint points are only kept by a driver who then does the feature
+       properly. How much is enough is a steward's call, not something
+       the result tells us, so it is a tick here on the FEATURE, and it
+       zeroes that driver's points in the round's sprint. Ticking it
+       rescores the sprint on its own; no recompute needed. */
+    const isPairedFeature = eventKindById(eventId) !== 'sprint' && roundHasSprint(
+        (_eventRows || []).find(e => e.id === eventId));
+
     const rowSpecs = entries.flatMap(en => {
         const drvs = (en.entry_drivers || []).map(ed => ed.drivers).filter(Boolean);
         if (!drvs.length) return [{ entry: en, driver: null }];
@@ -6689,7 +6697,7 @@ async function viewEventResults(eventId, eventName, lobbyFilter) {
 
     const lobbyDriverCount = rowSpecs.filter(s => s.driver).length;
     const rows = rowSpecs.length === 0
-        ? `<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:2rem">No drivers in this split.</td></tr>`
+        ? `<tr><td colspan="${isPairedFeature ? 8 : 7}" style="text-align:center;color:var(--muted);padding:2rem">No drivers in this split.</td></tr>`
         : rowSpecs.map(({ entry: en, driver: d }) => {
             const r  = rMap[en.id] || {};
             const rd = (r.id && d) ? (rdMap[`${r.id}|${d.id}`] || {}) : {};
@@ -6724,6 +6732,10 @@ async function viewEventResults(eventId, eventName, lobbyFilter) {
                     <input type="text" placeholder="1:23.456" data-entry="${en.id}" ${dAttr} data-field="fastest_lap_time" value="${flEligible ? flTime : ''}" style="width:100px;padding:0.4rem 0.5rem;font-family:'Orbitron',sans-serif;font-size:0.78rem;margin-left:0.35rem" ${dis || !flEligible ? 'disabled' : ''}>
                 </td>
                 <td style="text-align:right;color:var(--gold);font-weight:600">${points}</td>
+                ${isPairedFeature ? `<td style="text-align:center">
+                    <input type="checkbox" data-entry="${en.id}" ${dAttr} data-field="sprint_points_forfeit" ${rd.sprint_points_forfeit ? 'checked' : ''} style="accent-color:#f87171;width:16px;height:16px;vertical-align:middle" ${dis}
+                           title="This driver did not do enough of the feature to keep their sprint points. Ticking it zeroes their points in this round's sprint.">
+                </td>` : ''}
             </tr>`;
         }).join('');
 
@@ -6743,7 +6755,7 @@ async function viewEventResults(eventId, eventName, lobbyFilter) {
                 </div>
             </div>
             <table id="results-table"><thead><tr>
-                <th>Driver</th><th>Pos</th><th>Laps</th><th>Status</th><th>Pole</th><th>FL · Time</th><th style="text-align:right">Pts</th>
+                <th>Driver</th><th>Pos</th><th>Laps</th><th>Status</th><th>Pole</th><th>FL · Time</th><th style="text-align:right">Pts</th>${isPairedFeature ? '<th style="text-align:center" title="Did not do enough of the feature to keep their sprint points">Sprint Forfeit</th>' : ''}
             </tr></thead><tbody>${rows}</tbody></table>
             <div style="padding:0.85rem 1.25rem;font-size:0.78rem;color:var(--muted);border-top:1px solid var(--border)">
                 Pick a split to record results split by split. Pole is auto-set from qualifying P1. Points recompute per-driver on save.
@@ -6860,6 +6872,10 @@ async function saveResults(eventId, eventName) {
             laps_driven:      dr.laps_driven ?? null,
             fastest_lap_point: flEligible && !!dr.fastest_lap_point,
             fastest_lap_ms:   flEligible ? (dr.fastest_lap_ms ?? null) : null,
+            // Only sent when the column was on screen, which is a feature
+            // that sits with a sprint. Everywhere else it is left alone.
+            ...(dr.sprint_points_forfeit === undefined
+                ? {} : { sprint_points_forfeit: !!dr.sprint_points_forfeit }),
             // points_share defaults to 1.0; per-driver points come from
             // result_drivers.points_awarded which compute_event_points fills.
         };
@@ -6873,7 +6889,14 @@ async function saveResults(eventId, eventName) {
     const { data: cp, error: cpErr } = await sb.rpc('compute_event_points', { p_event_id: eventId });
     if (cpErr) { toast('Saved, but points recompute failed: ' + cpErr.message, 'error'); }
     else if (cp?.error) { toast('Saved, but points recompute failed: ' + cp.error, 'error'); }
-    else toast('Results saved & points recomputed.', 'success');
+    else {
+        // A forfeit rescores the round's sprint on its own, so say so
+        // rather than leaving admin wondering whether to go and press it.
+        const forfeits = driverRows.filter(r => r.sprint_points_forfeit).length;
+        toast(forfeits
+            ? `Results saved. ${forfeits} driver${forfeits === 1 ? '' : 's'} forfeited their sprint points; the sprint has been rescored.`
+            : 'Results saved & points recomputed.', 'success');
+    }
 
     const currentLobby = document.getElementById('lobby-filter')?.value;
     await viewEventResults(eventId, eventName, currentLobby);
