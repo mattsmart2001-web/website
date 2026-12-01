@@ -831,6 +831,19 @@
         /* Table */
         /* Marks the sprint half of a round in Race History, so two rows
            with the same round number read as the two races they were. */
+        .sprint-cup-pos {
+            font-family: 'Anton', sans-serif;
+            font-size: 1rem;
+            letter-spacing: 0.02em;
+            color: var(--gold);
+        }
+        .sprint-cup-sub {
+            font-size: 0.68rem;
+            color: var(--muted);
+            margin-top: 0.1rem;
+            white-space: nowrap;
+        }
+
         .hist-sprint {
             display: inline-block;
             margin-left: 0.45rem;
@@ -1754,7 +1767,7 @@ async function showProfile() {
     document.title = `${driver.display_name} | GTEC`;
 
     // Season career stats + rating history in parallel with race history
-    const [seasonsRes, ratingRes, currentRatingRes, historyRes, penaltiesRes, stewardRes, seasonStakes, hostCountRes, dedRes, streamLinkRes, seasonCardsRes] = await Promise.all([
+    const [seasonsRes, ratingRes, currentRatingRes, historyRes, penaltiesRes, stewardRes, seasonStakes, hostCountRes, dedRes, streamLinkRes, seasonCardsRes, sprintCupRes] = await Promise.all([
         sb.from('driver_standings').select('*').eq('driver_id', driver.id).order('season_year', { ascending: false }),
         sb.from('driver_ratings').select('rating_before, rating_after, delta, event_id, events(round, name)').eq('driver_id', driver.id).order('created_at'),
         sb.from('driver_current_ratings').select('rating, peak_rating').eq('driver_id', driver.id).maybeSingle(),
@@ -1790,7 +1803,39 @@ async function showProfile() {
         // tier/stats the driver had when an admin generated them, powering
         // the "My Collection" gallery below.
         sb.from('driver_season_cards').select('*').eq('driver_id', driver.id).order('season_year', { ascending: false }),
+        // The sprint half of each season. Empty for season one, which had
+        // no sprints, so the column below simply never appears for it.
+        sb.from('sprint_cup_standings').select('season_id, season_year, points, races, wins')
+            .eq('driver_id', driver.id),
     ]);
+
+    // 1st, 2nd, 3rd, 4th ... 11th, 12th, 13th, 21st.
+    const ordinal = n => {
+        const v = Math.abs(Number(n) || 0) % 100;
+        const suffix = (v >= 11 && v <= 13) ? 'th'
+            : ({ 1: 'st', 2: 'nd', 3: 'rd' }[v % 10] || 'th');
+        return `${n}${suffix}`;
+    };
+
+    /* Where they sit in the Sprint Cup, per season.
+
+       The position is worth more than the points on their own, and
+       working it out by asking how many drivers are ahead keeps this to
+       one small count per season rather than pulling a whole table that
+       grows every year. */
+    const sprintBySeason = {};
+    for (const row of (sprintCupRes?.data || [])) {
+        const { count: ahead } = await sb.from('sprint_cup_standings')
+            .select('driver_id', { count: 'exact', head: true })
+            .eq('season_id', row.season_id)
+            .gt('points', row.points);
+        sprintBySeason[row.season_year] = {
+            pos: (ahead || 0) + 1,
+            points: Number(row.points) || 0,
+            wins: Number(row.wins) || 0,
+        };
+    }
+    const anySprintCup = Object.keys(sprintBySeason).length > 0;
 
     // Make this driver its own indexable, shareable entity (per-driver title,
     // description, canonical, social card and Person/ProfilePage schema) so
@@ -2038,6 +2083,7 @@ async function showProfile() {
                         <th>Season</th><th>Team</th><th class="right">Pts</th>
                         <th class="right">Races</th><th class="right">Wins</th>
                         <th class="right">Pod</th><th class="right hide-mob">Poles</th><th class="right hide-mob">FL</th>
+                        ${anySprintCup ? '<th class="right">Sprint Cup</th>' : ''}
                     </tr></thead>
                     <tbody>
                         ${seasons.map(s => `<tr>
@@ -2049,6 +2095,11 @@ async function showProfile() {
                             <td class="right muted">${s.podiums}</td>
                             <td class="right muted hide-mob">${s.poles}</td>
                             <td class="right muted hide-mob">${s.fastest_laps}</td>
+                            ${anySprintCup ? (() => {
+                                const sc = sprintBySeason[s.season_year];
+                                if (!sc) return '<td class="right muted">\u2014</td>';
+                                return `<td class="right"><span class="sprint-cup-pos">${ordinal(sc.pos)}</span><div class="sprint-cup-sub">${sc.points} pt${sc.points === 1 ? '' : 's'}${sc.wins ? ` \u00b7 ${sc.wins} win${sc.wins === 1 ? '' : 's'}` : ''}</div></td>`;
+                            })() : ''}
                         </tr>`).join('')}
                     </tbody>
                 </table>
