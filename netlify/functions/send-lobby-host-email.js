@@ -129,8 +129,8 @@ function buildEmail(driverName, eventName, round, lobbyNumber, startsAt, raceSet
             : `<p style="font-size:14px;color:#94a3b8;margin:0">Check the race calendar for qualifying-specific settings.</p>`);
 
     return {
-        subject: `You're hosting ${splitLabel} — GTEC Round ${round || ''}`.trim().replace(/\s+/g, ' '),
-        html: shell('Lobby Host — ' + splitLabel, `
+        subject: `You're hosting ${splitLabel} · GTEC Round ${round || ''}`.trim().replace(/\s+/g, ' '),
+        html: shell('Lobby Host · ' + splitLabel, `
             <h2 style="font-family:Impact,'Anton',sans-serif;font-size:26px;letter-spacing:0.04em;text-transform:uppercase;color:#ffd166;margin:0 0 18px">You're hosting, ${name}.</h2>
             <p>You've been selected as lobby host for <strong style="color:#f1f5f9">${splitLabel}</strong> at <strong style="color:#f1f5f9">${event}</strong>.</p>
             ${raceTime ? `<p style="background:rgba(255,209,102,0.08);border:1px solid rgba(255,209,102,0.2);border-radius:8px;padding:0.85rem 1rem;font-family:'Courier New',monospace;font-size:0.9rem;color:#ffd166">${esc(raceTime)}</p>` : ''}

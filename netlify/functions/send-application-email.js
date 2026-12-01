@@ -64,12 +64,12 @@ function templateFor(emailType, app, claimUrl) {
     switch (emailType) {
         case 'accepted':
             return {
-                subject: 'You\'re in — GTEC',
+                subject: 'You\'re in · GTEC',
                 html: shell('Application Accepted', `
                     <h2 style="font-family:Impact,'Anton',sans-serif;font-size:26px;letter-spacing:0.04em;text-transform:uppercase;color:#ffd166;margin:0 0 18px">Welcome to the grid, ${name}.</h2>
                     <p>Your application to GTEC has been <strong style="color:#4ade80">accepted</strong>. Congrats.</p>
                     ${claimUrl ? `
-                    <p>To set up your driver portal — where you'll see your standings, race history, lobby allocations and admin messages — open the secure link below and pick a password. It's valid for 24 hours.</p>
+                    <p>Your driver portal is where you'll see your standings, race history, lobby allocations and admin messages. To set it up, open the secure link below and pick a password. It's valid for 24 hours.</p>
                     <p style="margin:20px 0"><a href="${claimUrl}" style="display:inline-block;background:#ffd166;color:#000000;text-decoration:none;padding:13px 26px;border-radius:999px;font-weight:900;letter-spacing:0.12em;text-transform:uppercase;font-size:13px">Activate Your Profile</a></p>
                     <p style="font-size:12px;color:#94a3b8;word-break:break-all">If the button doesn't work, paste this into your browser:<br><a href="${claimUrl}" style="color:#ffd166">${claimUrl}</a></p>
                     ` : ''}
@@ -79,16 +79,16 @@ function templateFor(emailType, app, claimUrl) {
             };
         case 'waitlisted':
             return {
-                subject: 'Waitlisted — GTEC',
+                subject: 'Waitlisted · GTEC',
                 html: shell('Application Waitlisted', `
                     <h2 style="font-family:Impact,'Anton',sans-serif;font-size:24px;letter-spacing:0.04em;text-transform:uppercase;color:#ffd166;margin:0 0 18px">Thanks for applying, ${name}.</h2>
                     <p>The grid is full for now, but we'd like to keep you on the <strong>waitlist</strong>. If a seat opens up before the season starts, we'll be in touch.</p>
-                    <p>Either way, you're welcome to follow along — standings, results, and team coverage live on the site.</p>
+                    <p>Either way, you're welcome to follow along. Standings, results and team coverage all live on the site.</p>
                     <p style="margin:24px 0"><a href="${SITE_URL}/endurance/" style="display:inline-block;background:rgba(255,255,255,0.06);color:#f1f5f9;border:1px solid rgba(255,255,255,0.15);text-decoration:none;padding:12px 22px;border-radius:999px;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;font-size:12px">Follow the season</a></p>`),
             };
         case 'rejected':
             return {
-                subject: 'Application update — GTEC',
+                subject: 'Application update · GTEC',
                 html: shell('Application Update', `
                     <h2 style="font-family:Impact,'Anton',sans-serif;font-size:24px;letter-spacing:0.04em;text-transform:uppercase;color:#ffd166;margin:0 0 18px">Thanks for applying, ${name}.</h2>
                     <p>We're not able to offer you a seat this time round. It's a hard call to make and it isn't a judgement on you as a driver.</p>
@@ -134,7 +134,7 @@ async function assignDiscordRole(discordUsername) {
     );
 
     if (!member) {
-        return { ok: false, reason: 'not in server yet — role can be assigned manually once they join' };
+        return { ok: false, reason: 'not in server yet, role can be assigned manually once they join' };
     }
 
     if (member.roles.includes(DISCORD_DRIVER_ROLE)) {

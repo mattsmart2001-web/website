@@ -44,7 +44,7 @@ exports.handler = async (event) => {
 
   const rawHandle = (data.discord_username || '').toString().trim();
   if (!rawHandle) {
-    console.log('[discord] No discord_username on submission — skipping.');
+    console.log('[discord] No discord_username on submission, skipping.');
     return ok;
   }
 

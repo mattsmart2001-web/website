@@ -154,7 +154,7 @@ exports.handler = async (event) => {
         body: JSON.stringify({
             from: FROM_EMAIL,
             to: application.email,
-            subject: 'Your GTEC driver profile — activate your account',
+            subject: 'Your GTEC driver profile: activate your account',
             html: buildEmail(driver.display_name, claimUrl),
         }),
     });

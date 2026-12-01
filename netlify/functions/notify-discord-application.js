@@ -60,8 +60,8 @@ function buildEmbed(record) {
     return {
         embeds: [{
             title: isTeam
-                ? `🏎️  New Team Application — ${name}`
-                : `🪖  New Driver Application — ${name}`,
+                ? `🏎️  New Team Application · ${name}`
+                : `🪖  New Driver Application · ${name}`,
             url: ADMIN_URL,
             color: isTeam ? COLOUR.team : COLOUR.driver,
             fields,

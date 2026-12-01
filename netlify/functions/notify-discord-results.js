@@ -123,7 +123,7 @@ exports.handler = async (event) => {
             const pos    = rd.finish_position;
             const name   = rd.driver_name || '(Unknown)';
             const dnf    = rd.status && rd.status !== 'classified';
-            const suffix = dnf ? ` — *${rd.status.toUpperCase()}*` : '';
+            const suffix = dnf ? ` · *${rd.status.toUpperCase()}*` : '';
 
             if (pos === 1) return `🥇  **${name}**${suffix}`;
             if (pos === 2) return `🥈  **${name}**${suffix}`;

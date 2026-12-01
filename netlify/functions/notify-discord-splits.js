@@ -114,7 +114,7 @@ exports.handler = async (event) => {
 
     // Prepend a header embed
     const headerEmbed = {
-        title: `🏁  Split Assignments — ${label}`,
+        title: `🏁  Split Assignments · ${label}`,
         description: `${sortedNums.length} split${sortedNums.length === 1 ? '' : 's'} · ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}`,
         color: 0xffffff,
     };

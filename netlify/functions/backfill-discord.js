@@ -48,7 +48,7 @@ exports.handler = async (event) => {
       statusCode: 401,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        error: 'Token mismatch — the ?token= value does not equal the BACKFILL_TOKEN env var exactly.',
+        error: 'Token mismatch. The ?token= value does not equal the BACKFILL_TOKEN env var exactly.',
         debug: {
           provided_length: provided.length,
           expected_length: BACKFILL.length,

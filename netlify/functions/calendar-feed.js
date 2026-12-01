@@ -87,7 +87,7 @@ exports.handler = async () => {
         if (!ev.starts_at) return;
         const start = new Date(ev.starts_at);
         const end = new Date(start.getTime() + (Number(ev.duration_hours) || 1) * 3600000);
-        const summary = `GTEC R${ev.round} — ${ev.name}`;
+        const summary = `GTEC R${ev.round} · ${ev.name}`;
         const location = [ev.circuit_name, ev.circuit_country].filter(Boolean).join(', ');
         const description = `Round ${ev.round}${ev.circuit_name ? ' at ' + ev.circuit_name : ''}. Check the portal for your split once assigned.\nhttps://sparkstheory.co.uk/endurance/calendar/`;
 

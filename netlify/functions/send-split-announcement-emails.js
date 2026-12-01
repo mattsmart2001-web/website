@@ -70,13 +70,13 @@ function buildEmail(driverName, eventName, round, lobbyNumber, startsAt, circuit
     const splitLabel = `Split ${lobbyNumber}`;
 
     const hostLine = isHost
-        ? `<p style="background:rgba(255,209,102,0.06);border:1px solid rgba(255,209,102,0.15);border-radius:8px;padding:0.75rem 1rem;font-size:14px;color:#ffd166;margin:0">You're hosting this split — check your inbox for a separate email with full hosting instructions.</p>`
+        ? `<p style="background:rgba(255,209,102,0.06);border:1px solid rgba(255,209,102,0.15);border-radius:8px;padding:0.75rem 1rem;font-size:14px;color:#ffd166;margin:0">You're hosting this split. Check your inbox for a separate email with full hosting instructions.</p>`
         : (hostName
             ? `<p style="font-size:14px;color:#94a3b8;margin:0">Hosted by <strong style="color:#f1f5f9">${esc(hostName)}</strong>.</p>`
-            : `<p style="font-size:14px;color:#94a3b8;margin:0">Host to be confirmed — check the Discord ${lobbyNumber ? `#split-${lobbyNumber}` : 'split'} channel closer to race time.</p>`);
+            : `<p style="font-size:14px;color:#94a3b8;margin:0">Host to be confirmed. Check the Discord ${lobbyNumber ? `#split-${lobbyNumber}` : 'split'} channel closer to race time.</p>`);
 
     return {
-        subject: `Splits are up — you're in ${splitLabel} · GTEC Round ${round || ''}`.trim().replace(/\s+/g, ' '),
+        subject: `Splits are up, you're in ${splitLabel} · GTEC Round ${round || ''}`.trim().replace(/\s+/g, ' '),
         html: shell('Split Assignment · ' + splitLabel, `
             <h2 style="font-family:Impact,'Anton',sans-serif;font-size:26px;letter-spacing:0.04em;text-transform:uppercase;color:#ffd166;margin:0 0 18px">You're in, ${name}.</h2>
             <p>Splits have been announced for <strong style="color:#f1f5f9">${event}</strong>. You've been assigned to <strong style="color:#f1f5f9">${splitLabel}</strong>.</p>
