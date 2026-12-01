@@ -58,10 +58,31 @@
                 { key: 'interlagos',   name: 'Interlagos Survivor',  icon: '/endurance/assets/badges/interlagos.png',  blurb: 'Complete a race at Interlagos',                  matchers: ['interlagos'] },
                 { key: 'nurburgring',  name: 'Green Hell Survivor',  icon: '/endurance/assets/badges/nurburgring.png', blurb: 'Complete a race at the Nürburgring Nordschleife', matchers: ['nürburgring', 'nurburgring', 'nordschleife', 'nords'] },
                 { key: 'le_mans',      name: 'Le Mans Finisher',     icon: '/endurance/assets/badges/le_mans.png',     blurb: 'Complete a race at Circuit de la Sarthe / Le Mans', matchers: ['le mans', 'sarthe'] },
-                // Capstone. Auto-unlocks the moment every other badge in
-                // this category is earned, so it doesn't need its own
-                // matchers — badgeIsEarned() resolves it dynamically.
-                { key: 'grand_tour',   name: 'Grand Tour',           icon: '/endurance/assets/badges/grand_tour.png',  blurb: 'Complete every event on the calendar',           requiresAll: true },
+                // Season two's new circuits.
+                { key: 'watkins_glen', name: 'Glen Survivor',        icon: '/endurance/assets/badges/watkins_glen.png', blurb: 'Complete a race at Watkins Glen',              matchers: ['watkins'] },
+                { key: 'yas_marina',   name: 'Desert Runner',        icon: '/endurance/assets/badges/yas_marina.png',   blurb: 'Complete a race at Yas Marina',                matchers: ['yas marina'] },
+                { key: 'dragon_trail', name: 'Dragon Slayer',        icon: '/endurance/assets/badges/dragon_trail.png', blurb: 'Complete a race at Dragon Trail',              matchers: ['dragon trail'] },
+                { key: 'road_atlanta', name: 'Road Atlanta Survivor',icon: '/endurance/assets/badges/road_atlanta.png', blurb: 'Complete a race at Road Atlanta',              matchers: ['road atlanta'] },
+
+                /* Two capstones, in tiers.
+                 *
+                 * Grand Tour is pinned to the eight circuits it has
+                 * always meant. It used to be requiresAll, which read
+                 * as "every badge in this category" and so moved every
+                 * time a circuit was added: the seventeen drivers who
+                 * hold it would have lost it the moment the four above
+                 * were added, which is not how a trophy should behave.
+                 * Pinned, it stays won. Season two does not visit
+                 * Monza or Suzuka, so it is now a season one honour,
+                 * which is what it in fact is.
+                 *
+                 * World Tour is the live one: every circuit the league
+                 * has ever raced, so it grows with the calendar and a
+                 * driver starting today can still chase it. */
+                { key: 'grand_tour',   name: 'Grand Tour',           icon: '/endurance/assets/badges/grand_tour.png',  blurb: 'Race all eight circuits of the first championship',
+                  requiresKeys: ['spa', 'monza', 'suzuka', 'bathurst', 'daytona', 'interlagos', 'nurburgring', 'le_mans'] },
+                { key: 'world_tour',   name: 'World Tour',           icon: '/endurance/assets/badges/world_tour.png',  blurb: 'Race every circuit GTEC has ever visited',
+                  requiresAll: true },
             ],
         },
         {
@@ -165,7 +186,16 @@
             // hard-wiring which badges count toward it.
             if (badge.requiresAll) {
                 return cat.badges
-                    .filter(b => b.key !== badge.key)
+                    .filter(b => b.key !== badge.key && !isCapstone(b))
+                    .every(b => badgeIsEarned(cat, b, stats));
+            }
+            // A named set instead of the whole category, so a capstone
+            // stays pinned to the circuits it was won on and adding a
+            // new track cannot take it back off anyone who holds it.
+            if (badge.requiresKeys) {
+                const want = new Set(badge.requiresKeys);
+                return cat.badges
+                    .filter(b => want.has(b.key))
                     .every(b => badgeIsEarned(cat, b, stats));
             }
             const completed = Array.isArray(stats[cat.stat]) ? stats[cat.stat] : [];
@@ -205,8 +235,18 @@
     }
 
     function iconMarkup(icon) {
-        return isImageIcon(icon) ? `<img src="${icon}" alt="" loading="lazy">` : icon;
+        // A badge row can land before its artwork does. Rather than a
+        // broken image, fall back to a chequered flag and drop the img
+        // so the tile still reads as a badge.
+        return isImageIcon(icon)
+            ? `<img src="${icon}" alt="" loading="lazy" onerror="this.replaceWith(document.createTextNode('\\u{1F3C1}'))">`
+            : icon;
     }
+
+    // A capstone is earned from the other badges in its category rather
+    // than from a circuit of its own: requiresAll wants every one of
+    // them, requiresKeys wants a named set.
+    const isCapstone = b => !!(b.requiresAll || b.requiresKeys);
 
     function badgeIcon(b, opts = {}) {
         const locked   = !!opts.locked;
@@ -328,14 +368,14 @@
         const ordered = cat.badges.slice();
         let earnedCount = 0;
         const cards = ordered.map(b => {
-            if (badgeIsEarned(cat, b, stats)) {
-                earnedCount++;
-                return badgeIcon(b);
-            }
-            return badgeIcon(b, { locked: true });
+            const won = badgeIsEarned(cat, b, stats);
+            // The capstones are shown, but they are not circuits, so
+            // they stay out of the "x of y circuits visited" tally.
+            if (won && !isCapstone(b)) earnedCount++;
+            return won ? badgeIcon(b) : badgeIcon(b, { locked: true });
         }).join('');
 
-        const total  = ordered.length;
+        const total  = ordered.filter(b => !isCapstone(b)).length;
         const footer = earnedCount === 0
             ? `<div class="gtec-badge-next">No circuit badges yet. Finish a race to claim your first.</div>`
             : earnedCount === total
@@ -460,7 +500,7 @@
 
         let circuitBody = '', circuitMeta = '', capstone = '', circuitsDone = 0;
         if (circuits) {
-            const tracks = circuits.badges.filter(b => !b.requiresAll);
+            const tracks = circuits.badges.filter(b => !isCapstone(b));
             const done   = tracks.filter(b => badgeIsEarned(circuits, b, stats));
             circuitsDone = done.length;
             circuitMeta  = `${done.length} of ${tracks.length}`;
@@ -471,9 +511,12 @@
                     <span class="gtec-cab-track-name">${b.name}</span>
                 </div>`;
             }).join('')}</div>`;
-            const cap = circuits.badges.find(b => b.requiresAll);
-            if (cap && badgeIsEarned(circuits, cap, stats)) {
-                capstone = `<div class="gtec-cab-tiles gtec-cab-capstone">${cabTile(cap)}</div>`;
+            // Both capstones can be held at once, and World Tour implies
+            // nothing about Grand Tour now they cover different sets, so
+            // the shelf shows whichever have been won.
+            const caps = circuits.badges.filter(b => isCapstone(b) && badgeIsEarned(circuits, b, stats));
+            if (caps.length) {
+                capstone = `<div class="gtec-cab-tiles gtec-cab-capstone">${caps.map(cabTile).join('')}</div>`;
             }
         }
 
