@@ -1304,17 +1304,36 @@ body {
     gap: 1.5rem;
 }
 
+/* These are links now, so they get a target big enough to hit on a
+   phone and something that happens on hover and on focus. The width
+   is held to the text so the row is not one wide invisible target. */
 .contact-method {
     display: flex;
     align-items: center;
     gap: 1rem;
     color: var(--color-text-muted);
+    text-decoration: none;
+    width: fit-content;
+    min-height: 44px;
+    transition: color 0.2s ease;
+}
+
+.contact-method:hover,
+.contact-method:focus-visible {
+    color: var(--color-primary);
+}
+
+.contact-method:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 4px;
+    border-radius: 4px;
 }
 
 .contact-method svg {
     width: 24px;
     height: 24px;
     color: var(--color-primary);
+    flex-shrink: 0;
 }
 
 .contact-form {
