@@ -814,8 +814,8 @@
             letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted);
         }
         .strikes-wheels { display: inline-flex; align-items: center; gap: 0.3rem; }
-        .strike-wheel { width: 26px; height: 26px; object-fit: contain; display: block; }
-        .strike-dot   { font-size: 20px; line-height: 26px; color: var(--gold); }
+        .strike-wheel { width: 34px; height: 34px; object-fit: contain; display: block; }
+        .strike-dot   { font-size: 24px; line-height: 34px; color: var(--gold); }
         .strike-spent { opacity: 0.18; filter: grayscale(1); }
         .strikes-count {
             font-family: 'Orbitron', sans-serif; font-size: 0.6rem; font-weight: 700;
@@ -1679,13 +1679,12 @@ async function fetchSeasonStakes(driverId) {
         .maybeSingle();
     if (!season) return null;
 
-    const [{ data: toCome }, { data: allDrivers }, { data: standings }] = await Promise.all([
+    const [{ data: toCome }, { data: standings }] = await Promise.all([
         // Rounds, not races. From season two a round holds a sprint and a
         // feature, so counting events would say twenty rounds left in a
         // ten round season and double the points still on the table.
         sb.from('events').select('round, kind, points_system_id')
             .eq('season_id', season.id).in('status', ['scheduled', 'in_progress']),
-        sb.from('drivers').select('id'),
         sb.from('driver_standings').select('driver_id, points, wins, podiums').eq('season_id', season.id),
     ]);
     const remaining = new Set((toCome || []).map(e => e.round)).size;
@@ -1713,11 +1712,21 @@ async function fetchSeasonStakes(driverId) {
     }
     const ceiling = remaining * perRound;
 
-    const standingsMap = new Map((standings || []).map(s => [s.driver_id, s]));
-    const field = (allDrivers || []).map(d => {
-        const s = standingsMap.get(d.id);
-        return { driver_id: d.id, points: Number(s?.points || 0), wins: Number(s?.wins || 0), podiums: Number(s?.podiums || 0) };
-    });
+    /* The field is the drivers racing THIS season, not the whole
+       roster. It used to be every driver on the books, so somebody who
+       ran one round of season one and never came back still counted as
+       able to catch you, and worst possible read P245 out of 245 all
+       season. driver_standings holds a row for anyone with a result in
+       the season, which is exactly the right set.
+
+       Before the first race it is empty, and there is nothing honest
+       to say: no points, no order, and the whole roster theoretically
+       alive. The section stays hidden until the season has run. */
+    if (!standings?.length) return null;
+    const field = standings.map(s => ({
+        driver_id: s.driver_id,
+        points: Number(s.points || 0), wins: Number(s.wins || 0), podiums: Number(s.podiums || 0),
+    }));
 
     const me = field.find(f => f.driver_id === driverId);
     if (!me) return null;
