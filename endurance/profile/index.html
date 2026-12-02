@@ -2277,14 +2277,36 @@ async function loadUpcoming(driverId) {
     const { data: season } = await sb.from('seasons').select('id').eq('is_active', true).maybeSingle();
     if (!season) return;
     const { data: events } = await sb.from('events')
-        .select('id,name,slug,round,circuit_name,circuit_country,starts_at,duration_hours')
+        .select('id,name,slug,round,kind,circuit_name,circuit_country,starts_at,duration_hours,lap_limit')
         .eq('season_id', season.id)
         .eq('status', 'scheduled')
         .gte('starts_at', new Date().toISOString())
-        .order('starts_at').limit(3);
+        .order('starts_at');
     if (!events?.length) return;
 
-    const eventIds = events.map(e => e.id);
+    /* One row per ROUND, not per race, and one tick box with it.
+       A round is a single lobby running twice and you are entered in
+       both: the feature's field is copied from the sprint's by the
+       mirror in 224, which deletes anything the sprint does not have.
+       So a tick against the feature alone was a dead control, the
+       sprint's list simply overwrote it, while a tick against the
+       sprint quietly took the driver out of both. Saying "I can do
+       the sprint but not the feature" also only earns sprint points
+       that 230 then takes away again. The round is the real unit, so
+       it is the round that gets the box. */
+    const byRound = [];
+    const seen = new Map();
+    events.forEach(e => {
+        let g = seen.get(e.round);
+        if (!g) { g = { round: e.round, races: [] }; seen.set(e.round, g); byRound.push(g); }
+        g.races.push(e);
+    });
+    const rounds = byRound.slice(0, 3);
+    rounds.forEach(g => g.races.sort((a, b) =>
+        (a.kind === 'sprint' ? 0 : 1) - (b.kind === 'sprint' ? 0 : 1)
+        || new Date(a.starts_at || 0) - new Date(b.starts_at || 0)));
+
+    const eventIds = rounds.flatMap(g => g.races.map(r => r.id));
     // A row with a reason on it was put there by an admin, not by the
     // driver. It is theirs to lift, not the driver's, so the toggle locks
     // rather than pretending to be a self-flag. The reason itself stays
@@ -2295,34 +2317,50 @@ async function loadUpcoming(driverId) {
         .in('event_id', eventIds);
     const absentMap = new Map((absenceRows || []).map(r => [r.event_id, r.reason]));
 
+    const lengthOf = e => e.lap_limit ? `${e.lap_limit} lap${e.lap_limit === 1 ? '' : 's'}`
+        : Number(e.duration_hours) < 1 ? `${Math.round(Number(e.duration_hours) * 60)} min`
+        : `${e.duration_hours}h`;
+
     document.getElementById('card-upcoming').style.display = '';
-    document.getElementById('upcoming-list').innerHTML = events.map(e => {
-        const isAbsent = absentMap.has(e.id);
-        const byAdmin  = isAbsent && absentMap.get(e.id) != null;
+    document.getElementById('upcoming-list').innerHTML = rounds.map(g => {
+        const lead    = g.races.find(r => r.kind !== 'sprint') || g.races[0];
+        const ids     = g.races.map(r => r.id);
+        // Absent from the round if absent from any of its races: they
+        // cannot be half in it.
+        const isAbsent = ids.some(id => absentMap.has(id));
+        const byAdmin  = ids.some(id => absentMap.get(id) != null);
+        const key      = ids.join(',');
+        const races    = g.races.length > 1
+            ? g.races.map(r => `${r.kind === 'sprint' ? 'Sprint' : 'Feature'} ${lengthOf(r)}`).join(' + ')
+            : lengthOf(lead);
+        const title    = String(lead.name || '').replace(/\s*·\s*Sprint\s*$/i, '');
         const toggle = byAdmin
             ? `<span class="upcoming-absent-toggle locked" title="An admin has marked you unavailable for this round. Contact admin if you think this is wrong.">
                    <input type="checkbox" checked disabled aria-label="Marked unavailable by admin">
                    <span>Admin set</span>
                </span>`
-            : `<label class="upcoming-absent-toggle" title="Flag yourself as unable to attend this event">
-                   <input type="checkbox" ${isAbsent ? 'checked' : ''} onchange="toggleAbsence('${e.id}','${driverId}',this)">
+            : `<label class="upcoming-absent-toggle" title="Flag yourself as unable to make this round. It covers ${g.races.length > 1 ? 'both races' : 'the race'}.">
+                   <input type="checkbox" ${isAbsent ? 'checked' : ''} onchange="toggleAbsence('${key}','${driverId}',this)">
                    <span>Can't attend</span>
                </label>`;
         return `
-        <div class="upcoming-row${isAbsent ? ' absent' : ''}" id="upcoming-row-${e.id}">
-            <div class="upcoming-round">${e.round}</div>
+        <div class="upcoming-row${isAbsent ? ' absent' : ''}" id="upcoming-row-${g.round}">
+            <div class="upcoming-round">${g.round}</div>
             <div class="upcoming-info">
-                <div class="upcoming-name">${esc(e.name)}</div>
-                <div class="upcoming-meta">${flag(e.circuit_country)} ${esc(e.circuit_name)} · ${fmtDate(e.starts_at)} · ${e.duration_hours}h</div>
+                <div class="upcoming-name">${esc(title)}</div>
+                <div class="upcoming-meta">${flag(lead.circuit_country)} ${esc(lead.circuit_name)} · ${fmtDate(lead.starts_at)} · ${esc(races)}</div>
             </div>
             ${toggle}
         </div>`;
     }).join('');
 }
 
-async function toggleAbsence(eventId, driverId, checkbox) {
+/** One tick, both races. eventKey is every event id in the round. */
+async function toggleAbsence(eventKey, driverId, checkbox) {
+    const ids = String(eventKey).split(',').filter(Boolean);
     if (checkbox.checked) {
-        const { error } = await sb.from('driver_event_absences').upsert({ driver_id: driverId, event_id: eventId }, { onConflict: 'driver_id,event_id' });
+        const { error } = await sb.from('driver_event_absences')
+            .upsert(ids.map(event_id => ({ driver_id: driverId, event_id })), { onConflict: 'driver_id,event_id' });
         if (error) { toast('Could not save, please try again.', 'error'); checkbox.checked = false; return; }
     } else {
         // `reason IS NULL` keeps this to the driver's own flag. RLS enforces
@@ -2330,7 +2368,7 @@ async function toggleAbsence(eventId, driverId, checkbox) {
         // it here means the count below can tell the driver what happened
         // instead of silently leaving the box unticked.
         const { data, error } = await sb.from('driver_event_absences').delete()
-            .eq('driver_id', driverId).eq('event_id', eventId).is('reason', null)
+            .eq('driver_id', driverId).in('event_id', ids).is('reason', null)
             .select('event_id');
         if (error) { toast('Could not save, please try again.', 'error'); checkbox.checked = true; return; }
         if (!data?.length) {
@@ -2339,7 +2377,7 @@ async function toggleAbsence(eventId, driverId, checkbox) {
             return;
         }
     }
-    const row = document.getElementById(`upcoming-row-${eventId}`);
+    const row = checkbox.closest('.upcoming-row');
     if (row) row.classList.toggle('absent', checkbox.checked);
 }
 
