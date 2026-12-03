@@ -374,13 +374,18 @@
         .form-group { display: flex; flex-direction: column; gap: 0.4rem; }
         .form-group.full { grid-column: 1 / -1; }
         .field-label { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
-        input[type="text"], input[type="url"], input[type="date"], textarea, select {
+        /* email and password were missing from this list, so every
+           password box on the portal rendered as a plain white field. */
+        input[type="text"], input[type="url"], input[type="date"],
+        input[type="email"], input[type="password"], input[type="number"],
+        textarea, select {
             background: var(--bg-2); border: 1px solid var(--border); border-radius: 7px;
             color: var(--text); font-family: 'Inter', sans-serif; font-size: 0.88rem;
             padding: 0.65rem 0.85rem; width: 100%; outline: none; transition: border-color 0.15s;
         }
         input:focus, textarea:focus, select:focus { border-color: rgba(var(--gold-rgb),0.5); }
         input::placeholder, textarea::placeholder { color: rgba(148,163,184,0.45); }
+        input:disabled { opacity: 0.55; cursor: not-allowed; }
         textarea { resize: vertical; min-height: 90px; }
         .form-hint { font-size: 0.72rem; color: var(--muted); }
         /* A qualifier on a card's title: what it is, or who it is for.
@@ -1333,6 +1338,35 @@
     </div>
 
 
+    <!-- Change email. Two addresses behind one field: the login, which
+         moves only once the confirmation link is clicked, and the
+         contact address every league email goes to, which follows the
+         login by itself (238). -->
+    <div class="card" id="card-change-email">
+        <div class="card-title">Email Address</div>
+        <p style="color:var(--muted);font-size:0.85rem;line-height:1.6;margin:0 0 1rem">
+            This is what you sign in with, and where race emails go: your split, your
+            hosting instructions, the lot. Change it and we will send a confirmation link
+            to the new address. Nothing moves until you click it, so a typo cannot lock
+            you out or lose you a race email.
+        </p>
+        <div class="form-grid">
+            <div class="form-group">
+                <label class="field-label">Current</label>
+                <input type="email" id="field-current-email" disabled>
+            </div>
+            <div class="form-group">
+                <label class="field-label">New Email</label>
+                <input type="email" id="field-new-email" placeholder="you@example.com" autocomplete="email">
+            </div>
+        </div>
+        <div style="margin-top:1.5rem">
+            <button class="btn-save" id="btn-change-email" onclick="changeEmail()">Send Confirmation</button>
+        </div>
+        <div id="email-pending" class="field-hint" style="display:none;margin-top:0.85rem;color:var(--gold);line-height:1.6"></div>
+    </div>
+
+
     <!-- Change password -->
     <div class="card" id="card-change-password">
         <div class="card-title">Change Password</div>
@@ -1680,6 +1714,46 @@ async function submitContactMessage() {
     closeContactModal();
     await loadInbox(driverId);
     toast('Message sent. Replies appear in your inbox.', 'success');
+}
+
+/** Change the address they sign in with.
+ *
+ *  updateUser sends a confirmation link and the address does not move
+ *  until it is clicked, which is the whole safety net: a typo here
+ *  changes nothing at all. The contact address race emails go to
+ *  follows afterwards, on its own, from syncContactEmail below. */
+async function changeEmail() {
+    const el  = document.getElementById('field-new-email');
+    const btn = document.getElementById('btn-change-email');
+    const next = (el.value || '').trim().toLowerCase();
+    const now  = (document.getElementById('field-current-email').value || '').trim().toLowerCase();
+
+    if (!next) { toast('Enter the new address first.', 'error'); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(next)) { toast('That does not look like an email address.', 'error'); return; }
+    if (next === now) { toast('That is already your address.', 'error'); return; }
+
+    btn.disabled = true; btn.textContent = 'Sending…';
+    const { error } = await sb.auth.updateUser({ email: next });
+    btn.disabled = false; btn.textContent = 'Send Confirmation';
+    if (error) { toast(error.message, 'error'); return; }
+
+    el.value = '';
+    const pending = document.getElementById('email-pending');
+    pending.style.display = '';
+    pending.textContent = `Check ${next} for a confirmation link. Until you click it you carry on signing in with ${now}, and race emails keep going there too.`;
+    toast('Confirmation sent. Check the new inbox.', 'success');
+}
+
+/** Keep the address race emails go to in step with the login.
+ *
+ *  Every league email reads applications.email, and nothing reads the
+ *  login address, so the two drift apart the moment anybody changes
+ *  one. This runs on load and copies the confirmed login address
+ *  across. It takes no argument and can only ever write the caller's
+ *  own confirmed address (238), so an unconfirmed typo reaches
+ *  nothing. It writes no rows when the two already agree. */
+async function syncContactEmail() {
+    try { await sb.rpc('sync_my_contact_email'); } catch (e) { /* not worth bothering anyone about */ }
 }
 
 async function changePassword() {
@@ -3141,6 +3215,12 @@ async function init() {
 
     // Nav
     document.getElementById('nav-user').textContent = session.user.email;
+    // The address they sign in with, and the one race emails go to,
+    // which catches up here the first time they load the portal after
+    // confirming a change.
+    const curEmail = document.getElementById('field-current-email');
+    if (curEmail) curEmail.value = session.user.email || '';
+    syncContactEmail();
     document.getElementById('btn-logout').addEventListener('click', async () => {
         await sb.auth.signOut();
         window.location.replace('/endurance/');
