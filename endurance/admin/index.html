@@ -9847,15 +9847,19 @@ async function viewApplication(id) {
         ${a.message    ? `<div style="font-size:0.82rem;margin-bottom:1.25rem"><span style="color:var(--muted)">Message</span><br>${esc(a.message)}</div>` : ''}
         ${emailPanel}
         <form id="entity-form">
-            <div class="form-row">
-                <div class="form-group">
-                    <label>Status</label>
-                    <select name="status">${statusOpts}</select>
-                </div>
-                <div class="form-group">
-                    <label>Reviewer Note</label>
-                    <input type="text" name="reviewer_note" value="${esc(a.reviewer_note)}" placeholder="Internal note…">
-                </div>
+            <div class="form-group">
+                <label>Status</label>
+                <select name="status">${statusOpts}</select>
+            </div>
+            <!-- The note was a one line input sharing a row with Status,
+                 so a reviewer could see about thirty characters of what
+                 they had written. It is the field that actually gets
+                 typed into, so it gets the room: full width, several
+                 lines, and draggable taller. -->
+            <div class="form-group" style="margin-top:1rem">
+                <label>Reviewer Note</label>
+                <textarea name="reviewer_note" rows="5" placeholder="Internal note, never shown to the applicant…"
+                          style="min-height:120px;resize:vertical">${esc(a.reviewer_note)}</textarea>
             </div>
         </form>`,
         `<button class="btn btn-ghost" onclick="closeModal()">Close</button>
