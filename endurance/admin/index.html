@@ -839,9 +839,14 @@
             from { opacity: 0; transform: translateX(20px); }
             to   { opacity: 1; transform: none; }
         }
-        .toast.success { background: rgba(34,197,94,0.15); border: 1px solid rgba(34,197,94,0.3); color: #86efac; }
-        .toast.error   { background: rgba(239,68,68,0.15); border: 1px solid rgba(239,68,68,0.3); color: #fca5a5; }
-        .toast.info    { background: rgba(14,165,233,0.12); border: 1px solid rgba(14,165,233,0.3); color: #7dd3fc; }
+        /* The tint sits on a solid base. On its own at 12 to 15 percent
+           alpha it let the page through, so a long error read as text
+           printed over whatever buttons happened to be behind it. The
+           gradient is the old colour, unchanged; var(--bg-2) is what
+           stops the page showing through, and it follows the theme. */
+        .toast.success { background: linear-gradient(rgba(34,197,94,0.15),rgba(34,197,94,0.15)), var(--bg-2); border: 1px solid rgba(34,197,94,0.3); color: #86efac; }
+        .toast.error   { background: linear-gradient(rgba(239,68,68,0.15),rgba(239,68,68,0.15)), var(--bg-2); border: 1px solid rgba(239,68,68,0.3); color: #fca5a5; }
+        .toast.info    { background: linear-gradient(rgba(14,165,233,0.12),rgba(14,165,233,0.12)), var(--bg-2); border: 1px solid rgba(14,165,233,0.3); color: #7dd3fc; }
 
         /* ===== CONFIRM BANNER ===== */
         .confirm-banner {
@@ -2975,10 +2980,106 @@ async function saveTeam(id) {
     await loadCache();
 }
 
+/* Deleting a team, and the reason it so often cannot be.
+ *
+ *  entries.team_id is the one reference to a team that Postgres will
+ *  not break, so a team that has ever been entered for a race stops
+ *  the delete dead with the only words a constraint has: "violates
+ *  foreign key constraint entries_team_id_fkey". The guard is right.
+ *  The message is useless, and worse, it lumps together the two cases
+ *  that actually matter:
+ *
+ *    * an entry for a race that HAS been run carries the result.
+ *      Removing it cascades through results, qualifying_results,
+ *      penalties and entry_drivers, which is the championship. That
+ *      team stays, and nothing below will shift it. Season one is
+ *      made of nothing but raced entries, so no click here can reach
+ *      it
+ *    * an entry for a race NOT yet run carries nothing but itself.
+ *      A team created by mistake and registered for round one is the
+ *      ordinary case, and it can go, entries and all, once admin has
+ *      been told that is what is about to happen
+ *
+ *  Everything else about a team goes quietly either way, which was
+ *  the other half of the problem: team_seasons, team_drivers and join
+ *  requests cascade, while the roster, the user roles, the media and
+ *  any hall of fame record simply lose their team. A bare "Delete
+ *  this team?" never said a word about any of it. */
 async function deleteTeam(id, name) {
-    if (!confirm(`Delete "${name}"?`)) return;
+    const [{ data: ents }, { data: regs }, { data: hof }] = await Promise.all([
+        sb.from('entries').select('id, events!inner(season_id, round)').eq('team_id', id),
+        sb.from('team_seasons').select('season_id').eq('team_id', id),
+        sb.from('hall_of_fame_records').select('id').eq('team_id', id),
+    ]);
+    const entries = ents || [];
+
+    // Of those entries, the ones that have actually been raced.
+    let raced = [];
+    if (entries.length) {
+        const { data: res, error: resErr } = await sb.from('results')
+            .select('entry_id').in('entry_id', entries.map(e => e.id));
+        // If that lookup fails we cannot tell raced from unraced, and the
+        // safe reading of "cannot tell" is "do not touch it".
+        if (resErr) { toast('Could not check this team\'s race history, so nothing was deleted.', 'error'); return; }
+        const scored = new Set((res || []).map(r => r.entry_id));
+        raced = entries.filter(e => scored.has(e.id));
+    }
+
+    const seasonNames = list => [...new Set(list.map(e => e.events?.season_id))]
+        .map(sid => _seasons.find(s => s.id === sid)).filter(Boolean)
+        .sort((a, b) => (b.year || 0) - (a.year || 0)).map(s => s.name);
+
+    if (raced.length) {
+        const names = seasonNames(raced);
+        alert(`"${name}" cannot be deleted.\n\n`
+            + `It has raced ${raced.length} time${raced.length === 1 ? '' : 's'}`
+            + (names.length ? ` in ${names.join(' and ')}` : '')
+            + `. Those entries carry the results, the points and the standings, so removing the `
+            + `team would take all of it with them.\n\n`
+            + `A team that has raced stays. If it has folded, take it out of the season instead, `
+            + `under Seasons, Registered Teams. Its history stays exactly where it is and it stops `
+            + `appearing in anything new.`);
+        return;
+    }
+
+    // Nothing raced, so it can go. Spell out what goes with it.
+    const roster = _drivers.filter(d => d.current_team_id === id);
+    const also = [];
+    if (entries.length) {
+        const rounds = [...new Set(entries.map(e => e.events?.round).filter(r => r != null))].sort((a, b) => a - b);
+        const one = entries.length === 1;
+        also.push(`${entries.length} entr${one ? 'y' : 'ies'} for ${one ? 'a race' : 'races'} not yet run`
+            + (rounds.length ? ` (round${rounds.length === 1 ? '' : 's'} ${rounds.join(', ')})` : '')
+            + ` ${one ? 'is' : 'are'} removed`);
+    }
+    if (roster.length) also.push(roster.length === 1
+        ? `1 driver becomes a free agent: ${roster[0].display_name}`
+        : `${roster.length} drivers become free agents: ${roster.map(d => d.display_name).join(', ')}`);
+    if ((regs || []).length) also.push(regs.length === 1
+        ? '1 season registration is removed'
+        : `${regs.length} season registrations are removed`);
+    if ((hof  || []).length) also.push(hof.length === 1
+        ? '1 hall of fame record loses its team'
+        : `${hof.length} hall of fame records lose their team`);
+
+    if (!confirm(`Delete "${name}"?\n\nIt has never raced, so no result, point or standing is affected.`
+        + (also.length ? `\n\nThis also means:\n  ${also.join('\n  ')}` : '')
+        + `\n\nThis cannot be undone.`)) return;
+
+    // The entries first, or the team delete hits the same constraint.
+    // On a paired round the mirror keeps the feature in step by itself.
+    if (entries.length) {
+        const { error: entErr } = await sb.from('entries').delete().eq('team_id', id);
+        if (entErr) { toast(entErr.message, 'error'); return; }
+    }
+
     const { error } = await sb.from('teams').delete().eq('id', id);
-    if (error) { toast(error.message, 'error'); return; }
+    if (error) {
+        toast(/foreign key/i.test(error.message)
+            ? `"${name}" is still attached to something else and was not deleted. ${error.message}`
+            : error.message, 'error');
+        return;
+    }
     toast('Team deleted.', 'success');
     await renderTeams();
     await loadCache();
