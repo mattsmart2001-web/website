@@ -1354,7 +1354,7 @@ async function loadCache() {
     const [mfr, ps, tm, dr, seas, cars] = await Promise.all([
         sb.from('manufacturers').select('id,name,slug,car_name').order('name'),
         sb.from('points_systems').select('id,name').order('name'),
-        sb.from('teams').select('id,name,slug,manufacturer_id,car_id,max_drivers').order('name'),
+        sb.from('teams').select('id,name,slug,manufacturer_id,car_id,max_drivers,is_active').order('name'),
         sb.from('drivers').select('id,display_name,slug,career_number,current_team_id').order('display_name'),
         sb.from('seasons').select('id,name,year,is_active').order('year', { ascending: false }),
         // A manufacturer's Gr.3 range, so the driver form can offer the
@@ -2718,13 +2718,18 @@ async function makePodiumCard(btn, seasonId, seasonName) {
 async function syncAllTeamsToSeason(seasonId) {
     const { data: existing } = await sb.from('team_seasons').select('team_id').eq('season_id', seasonId);
     const registered = new Set((existing || []).map(r => r.team_id));
-    const toSync = _teams.filter(t => !registered.has(t.id) && t.manufacturer_id);
-    const noMfr  = _teams.filter(t => !registered.has(t.id) && !t.manufacturer_id);
+    // A retired team is not offered a new season. Its past registrations
+    // stay exactly where they are; this only declines to make another.
+    const live    = _teams.filter(t => t.is_active !== false);
+    const retired = _teams.filter(t => t.is_active === false && !registered.has(t.id));
+    const toSync  = live.filter(t => !registered.has(t.id) && t.manufacturer_id);
+    const noMfr   = live.filter(t => !registered.has(t.id) && !t.manufacturer_id);
 
     if (!toSync.length && !noMfr.length) { toast('All teams already registered for this season.', 'success'); return; }
 
     let msg = `Sync ${toSync.length} team${toSync.length !== 1 ? 's' : ''} to this season using their current manufacturer?`;
     if (noMfr.length) msg += `\n\n${noMfr.map(t => t.name).join(', ')} ${noMfr.length === 1 ? 'has' : 'have'} no manufacturer set and will be skipped.`;
+    if (retired.length) msg += `\n\n${retired.map(t => t.name).join(', ')} ${retired.length === 1 ? 'is' : 'are'} retired and will be skipped.`;
     if (!confirm(msg)) return;
 
     const prefs = await teamCarPreferences(toSync.map(t => t.id));
@@ -2817,9 +2822,10 @@ async function renderTeams() {
                     </select>
                     <button class="btn-icon" style="margin-left:0.4rem" onclick="setTeamCarNumberDriver('${t.id}','${jsStr(t.name)}')">Set</button>`;
             }
+            const retired = t.is_active === false;
             return `
-            <tr>
-                <td><strong>${esc(t.name)}</strong></td>
+            <tr${retired ? ' style="opacity:0.55"' : ''}>
+                <td><strong>${esc(t.name)}</strong>${retired ? ' <span class="badge" style="background:rgba(148,163,184,0.15);color:#cbd5e1;border:1px solid rgba(148,163,184,0.35)">RETIRED</span>' : ''}</td>
                 <td class="td-muted">${esc(t.slug)}</td>
                 <td>
                     ${t.manufacturers?.brand_color ? `<span class="color-swatch"><span class="swatch" style="background:${esc(t.manufacturers.brand_color)}"></span></span> ` : ''}
@@ -2830,6 +2836,9 @@ async function renderTeams() {
                 <td>${carNumberCell}</td>
                 <td><div class="row-actions">
                     <button class="btn-icon" onclick="editTeam('${t.id}')">Edit</button>
+                    ${retired
+                        ? `<button class="btn-icon" title="Put this team back in the pickers" onclick="setTeamActive('${t.id}','${jsStr(t.name)}',true)">Reinstate</button>`
+                        : `<button class="btn-icon" title="The team has folded. Keeps every result it has ever scored and takes it out of the pickers." onclick="setTeamActive('${t.id}','${jsStr(t.name)}',false)">Retire</button>`}
                     <button class="btn-icon danger" onclick="deleteTeam('${t.id}','${jsStr(t.name)}')">Delete</button>
                 </div></td>
             </tr>`;
@@ -2980,6 +2989,57 @@ async function saveTeam(id) {
     await loadCache();
 }
 
+/* Retiring a team, which is what Delete cannot do and is almost
+ *  always what was actually wanted. 239 added teams.is_active, the
+ *  same answer manufacturer_cars already uses for a car Gran Turismo
+ *  has dropped: the name stays readable in every result it has ever
+ *  appeared in, and it simply stops being offered.
+ *
+ *  It touches no entry, no result, no standing and no past season's
+ *  registration. A retired team's page and its drivers' records read
+ *  exactly as they did.
+ *
+ *  The roster is the one loose end. current_team_id is a "now" field,
+ *  not history (standings read the team off the entry), so clearing
+ *  it costs nothing and leaving it set strands drivers on a team that
+ *  can no longer be found. Admin is asked, and either answer is fine. */
+async function setTeamActive(id, name, active) {
+    const roster = _drivers.filter(d => d.current_team_id === id);
+    let freeThem = false;
+
+    if (active) {
+        if (!confirm(`Put "${name}" back?\n\nIt starts being offered again in Find a Team, the driver form and season registration.`)) return;
+    } else {
+        if (!confirm(`Retire "${name}"?\n\n`
+            + `It keeps every result, point and standing it has ever had, and its team page stays up. `
+            + `It stops being offered in Find a Team, the driver form and season registration.`
+            + (roster.length ? `\n\nYou will be asked about the ${roster.length === 1 ? 'driver' : 'drivers'} still on the roster next.` : ''))) return;
+
+        // Asked separately, because it is a separate decision and either
+        // answer still retires the team.
+        if (roster.length) {
+            freeThem = confirm(`${roster.length === 1 ? '1 driver is' : roster.length + ' drivers are'} still on "${name}": `
+                + `${roster.map(d => d.display_name).join(', ')}.\n\n`
+                + `OK makes ${roster.length === 1 ? 'them a free agent' : 'them free agents'} so they can join somewhere else. `
+                + `Cancel leaves the roster as it is.\n\n`
+                + `Either way "${name}" is retired, and neither answer touches a single result.`);
+        }
+    }
+
+    const { error } = await sb.from('teams').update({ is_active: active }).eq('id', id);
+    if (error) { toast(error.message, 'error'); return; }
+
+    if (freeThem) {
+        const { error: dErr } = await sb.from('drivers').update({ current_team_id: null }).eq('current_team_id', id);
+        if (dErr) { toast(`"${name}" was retired, but the roster could not be cleared: ${dErr.message}`, 'error'); }
+    }
+
+    toast(active ? `"${name}" is back.` : `"${name}" retired.`, 'success');
+    await loadCache();
+    await renderTeams();
+}
+
+
 /* Deleting a team, and the reason it so often cannot be.
  *
  *  entries.team_id is the one reference to a team that Postgres will
@@ -3036,9 +3096,9 @@ async function deleteTeam(id, name) {
             + (names.length ? ` in ${names.join(' and ')}` : '')
             + `. Those entries carry the results, the points and the standings, so removing the `
             + `team would take all of it with them.\n\n`
-            + `A team that has raced stays. If it has folded, take it out of the season instead, `
-            + `under Seasons, Registered Teams. Its history stays exactly where it is and it stops `
-            + `appearing in anything new.`);
+            + `A team that has raced stays. If it has folded, use Retire instead: it keeps every `
+            + `result exactly where it is and takes the team out of Find a Team, the driver form `
+            + `and season registration.`);
         return;
     }
 
@@ -3221,15 +3281,20 @@ function driverForm(d = {}) {
     (_drivers || []).forEach(dr => {
         if (dr.current_team_id) teamCounts.set(dr.current_team_id, (teamCounts.get(dr.current_team_id) || 0) + 1);
     });
-    const teamOpts = _teams.map(t => {
-        const used     = teamCounts.get(t.id) || 0;
-        const max      = t.max_drivers ?? 2;
-        const onThisTeam = d.current_team_id === t.id;
-        const full     = used >= max && !onThisTeam;
-        const mfrLabel = mfrName(t.manufacturer_id) ? ` (${mfrName(t.manufacturer_id)})` : '';
-        const cap      = ` · ${used}/${max}${full ? ' · FULL' : ''}`;
-        return { value: t.id, label: `${t.name}${mfrLabel}${cap}`, disabled: full };
-    });
+    // A retired team is not offered. The one exception is the team this
+    // driver is already on: hiding that would make the form read as
+    // though they were a free agent, and saving would quietly move them.
+    const teamOpts = _teams
+        .filter(t => t.is_active !== false || d.current_team_id === t.id)
+        .map(t => {
+            const used     = teamCounts.get(t.id) || 0;
+            const max      = t.max_drivers ?? 2;
+            const onThisTeam = d.current_team_id === t.id;
+            const full     = used >= max && !onThisTeam;
+            const mfrLabel = mfrName(t.manufacturer_id) ? ` (${mfrName(t.manufacturer_id)})` : '';
+            const cap      = ` · ${used}/${max}${full ? ' · FULL' : ''}${t.is_active === false ? ' · RETIRED' : ''}`;
+            return { value: t.id, label: `${t.name}${mfrLabel}${cap}`, disabled: full };
+        });
     const mfrOpts  = _manufacturers.map(m => ({ value: m.id, label: m.name + (m.car_name ? ' — ' + m.car_name : '') }));
     const hasTeam  = !!d.current_team_id;
     return `<form id="entity-form">
@@ -10378,6 +10443,14 @@ function renderGuide() {
                 ${tip('You do not need to assign a manufacturer to a team here. The manufacturer gets locked when you register the team to a season.')}
                 ${h('Setting a Team Leader')}
                 <p>Once drivers are assigned to a team, click the star icon (&#9733;) on the team row and select the driver. This is shown publicly on the team profile.</p>
+                ${h('A Team That Has Folded')}
+                <p>Use <strong>Retire</strong>, not Delete. Delete is refused on any team that has ever raced, and correctly so: its entries carry the results, the points and the standings, and removing them would take the championship with them. Retire keeps all of that exactly where it is, leaves the team page up, and takes the team out of the three places it would otherwise keep appearing: Find a Team in the driver portal, the Current Team picker on the driver form, and Register Teams to Season.</p>
+                ${ol([
+                    'Find the team in the Teams list and click <strong>Retire</strong>.',
+                    'If anyone is still on the roster you are asked separately whether to make them free agents. Either answer retires the team, and neither touches a result.',
+                    'The row greys out with a <strong>RETIRED</strong> badge. On the public teams page it is marked <strong>Former team</strong> and sorts after the teams still racing.',
+                ])}
+                ${tip('<strong>Reinstate</strong> puts it straight back if a team returns, with nothing lost in the meantime. Delete is only for a team that has genuinely never raced, such as a duplicate or a test, and it will tell you exactly what goes with it before it does anything.')}
             `)}
 
             ${s('5. Drivers', `

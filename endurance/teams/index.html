@@ -148,6 +148,16 @@
             position: relative; overflow: hidden;
         }
         .team-card:hover { border-color: rgba(var(--gold-rgb),0.35); transform: translateY(-2px); }
+        /* A team that has folded (239). It keeps its page and every result
+           it ever scored, so it stays on this list, reading as past tense. */
+        .team-card-retired { opacity: 0.72; }
+        .team-card-retired:hover { opacity: 1; }
+        .team-card-former {
+            position: absolute; top: 0.85rem; right: 0.85rem; z-index: 2;
+            font-family: 'Orbitron', sans-serif; font-size: 0.55rem; letter-spacing: 0.16em;
+            text-transform: uppercase; padding: 0.25rem 0.5rem; border-radius: 4px;
+            background: rgba(148,163,184,0.16); border: 1px solid rgba(148,163,184,0.3); color: #cbd5e1;
+        }
         .team-card-banner {
             display: block; width: calc(100% + 3rem); height: 110px; object-fit: cover;
             margin: -1.5rem -1.5rem 0.25rem; border-radius: 12px 12px 0 0;
@@ -371,7 +381,10 @@ function mfrBadge(logoUrl, brandColor, name) {
 async function showListing() {
     document.title = 'Teams | GTEC';
     const [{ data, error }, { data: activeSeasons }, { data: standings }, { data: dCounts }] = await Promise.all([
-        sb.from('teams').select('id, name, slug, home_country, bio, banner_url, manufacturers(name,brand_color,logo_url,car_name)').order('name'),
+        // is_active false is a team that has folded (239). It keeps its
+        // page and every result it ever scored, so it stays on this list;
+        // it is marked, and it sorts after the teams still racing.
+        sb.from('teams').select('id, name, slug, home_country, bio, banner_url, is_active, manufacturers(name,brand_color,logo_url,car_name)').order('name'),
         sb.from('seasons').select('id').eq('is_active', true).limit(1),
         sb.from('team_standings').select('team_id, season_id, points'),
         sb.from('drivers').select('id, display_name, slug, career_number, photo_url, current_team_id').not('current_team_id', 'is', null).order('display_name'),
@@ -395,7 +408,12 @@ async function showListing() {
         }
     });
 
-    const cards = (data || []).map(t => {
+    const cards = (data || [])
+      .slice()
+      .sort((a, b) => (a.is_active === false) - (b.is_active === false)
+                   || String(a.name).localeCompare(String(b.name)))
+      .map(t => {
+        const retired = t.is_active === false;
         const mfr = t.manufacturers;
         const car = GTEC_CARS.forTeam(t.id, mfr?.car_name);
         const teamDrivers = driversByTeam[t.id] || [];
@@ -422,7 +440,8 @@ async function showListing() {
               }).join('')}</div>`
             : '';
         return `
-        <div class="team-card" data-search="${esc(search)}" data-name="${esc(t.name)}" data-points="${pts}" data-mfr="${esc(mfr?.name || '')}" onclick="location.href='/endurance/teams/?slug=${esc(t.slug)}'" style="${mfr?.brand_color ? `border-top-color:${esc(mfr.brand_color)}` : ''}">
+        <div class="team-card${retired ? ' team-card-retired' : ''}" data-search="${esc(search)}" data-name="${esc(t.name)}" data-points="${pts}" data-mfr="${esc(mfr?.name || '')}" onclick="location.href='/endurance/teams/?slug=${esc(t.slug)}'" style="${mfr?.brand_color ? `border-top-color:${esc(mfr.brand_color)}` : ''}">
+            ${retired ? '<div class="team-card-former">Former team</div>' : ''}
             ${t.banner_url ? `<img class="team-card-banner" src="${esc(t.banner_url)}" alt="">` : ''}
             ${mfr?.logo_url ? `<img class="team-card-logo-bg" src="${esc(mfr.logo_url)}" alt="" aria-hidden="true">` : ''}
             ${mfr ? `<div class="team-card-mfr">${mfrBadge(mfr.logo_url, mfr.brand_color, mfr.name)}${esc(mfr.name)}${car ? '<span style="color:var(--muted);font-size:0.8em"> · ' + esc(car) + '</span>' : ''}</div>` : ''}
@@ -665,6 +684,9 @@ async function showProfile() {
     }
     if (team.home_country) tags.push(`${flag(team.home_country)} ${esc(team.home_country)}`);
     if (team.founded_on)   tags.push(`Est. ${esc(team.founded_on.slice(0,4))}`);
+    // Folded (239). Everything below this line is still its record, so
+    // the page carries on exactly as before; it just says so.
+    if (team.is_active === false) tags.push('<span class="team-card-former" style="position:static">Former team</span>');
     if (team.leader?.display_name) {
         const slugAttr = team.leader.slug ? esc(team.leader.slug) : '';
         const linkOpen = team.leader.slug ? `<a href="/endurance/drivers/?slug=${slugAttr}" style="color:inherit;text-decoration:none">` : '';
