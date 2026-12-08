@@ -208,6 +208,9 @@
 
         /* Stat bar */
         .stat-bar { display: flex; background: var(--bg-1); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin-bottom: 2rem; }
+        /* Inside a .section the section owns the bottom gap, and the
+           coverage note sits under the bar rather than 2rem away. */
+        .stat-bar.in-section { margin-bottom: 0; }
         .stat-item { flex: 1; padding: 1rem 0.75rem; text-align: center; border-right: 1px solid var(--border); }
         .stat-item:last-child { border-right: none; }
         .stat-label { font-size: 0.58rem; font-weight: 700; letter-spacing: 0.22em; text-transform: uppercase; color: var(--muted); margin-bottom: 0.35rem; }
@@ -590,6 +593,17 @@ async function fetchTeamSeasonStakes(teamId) {
     const me = field.find(f => f.team_id === teamId);
     if (!me) return null;
 
+    /* Has anybody in this season scored anything at all.
+     *
+     *  Before the first result every team is on nothing, so the sort
+     *  below has no key to sort on and the "position" that falls out is
+     *  just the order team_seasons came back in. Telling a team it lies
+     *  41st of 48 before a wheel has turned is not a standing, it is an
+     *  accident of row order, and every team in the field is being told
+     *  something equally arbitrary. Best and worst possible are still
+     *  true and still worth showing. */
+    const started = field.some(f => f.points !== 0 || f.wins > 0 || f.podiums > 0);
+
     const sorted = [...field].sort((a, b) => (b.points - a.points) || (b.wins - a.wins) || (b.podiums - a.podiums));
     const currentPosition = sorted.findIndex(f => f.team_id === teamId) + 1;
     const myCeiling = me.points + ceiling;
@@ -601,7 +615,7 @@ async function fetchTeamSeasonStakes(teamId) {
         if (f.points + ceiling >= me.points) worst++;
     });
 
-    return { seasonYear: season.year, remaining, currentPoints: me.points, currentPosition, totalTeams: field.length, best, worst };
+    return { seasonYear: season.year, remaining, currentPoints: me.points, currentPosition, totalTeams: field.length, best, worst, started };
 }
 
 async function showProfile() {
@@ -673,6 +687,21 @@ async function showProfile() {
         return acc;
     }, { points: 0, wins: 0, podiums: 0, poles: 0, races: 0 });
 
+    /* Which seasons that total covers.
+     *
+     *  An unlabelled row of big numbers sitting above a championship
+     *  picture for a season nobody has raced yet reads as this season's,
+     *  and in pre-season, with drivers moving between teams, that is
+     *  exactly when it misleads. The figures are the team's own, taken
+     *  off its entries, so a driver who joins brings none of their past
+     *  with them; this just says out loud what the block covers. */
+    const recordYears = (() => {
+        const years = standings.map(s => Number(s.season_year)).filter(Number.isFinite);
+        if (!years.length) return 'every season raced';
+        const lo = Math.min(...years), hi = Math.max(...years);
+        return lo === hi ? String(lo) : `${lo} to ${hi}`;
+    })();
+
     // Tags
     await GTEC_CARS.load(sb);
     const tags = [];
@@ -700,10 +729,11 @@ async function showProfile() {
         <div class="section">
             <div class="section-title">${seasonStakes.seasonYear} Championship Picture</div>
             <div class="stakes-bar">
+                ${seasonStakes.started ? `
                 <div class="stakes-item">
                     <div class="stakes-label">Currently</div>
                     <div class="stakes-value">P${seasonStakes.currentPosition}</div>
-                </div>
+                </div>` : ''}
                 <div class="stakes-item stakes-best">
                     <div class="stakes-label">Best Possible</div>
                     <div class="stakes-value">P${seasonStakes.best}</div>
@@ -713,7 +743,9 @@ async function showProfile() {
                     <div class="stakes-value">P${seasonStakes.worst}</div>
                 </div>
             </div>
-            <div class="stakes-note">${seasonStakes.currentPoints} pts · ${seasonStakes.remaining} round${seasonStakes.remaining === 1 ? '' : 's'} left · P${seasonStakes.best}${seasonStakes.best === seasonStakes.worst ? '' : `–P${seasonStakes.worst}`} still mathematically possible</div>
+            <div class="stakes-note">${seasonStakes.started
+                ? `${seasonStakes.currentPoints} pts · `
+                : 'Not started · '}${seasonStakes.remaining} round${seasonStakes.remaining === 1 ? '' : 's'} left · P${seasonStakes.best}${seasonStakes.best === seasonStakes.worst ? '' : `–P${seasonStakes.worst}`} still mathematically possible</div>
         </div>` : '';
 
     // Roster HTML
@@ -781,14 +813,18 @@ async function showProfile() {
             </div>
 
             ${standings.length ? `
-            <div class="stat-bar">
-                <div class="stat-item"><div class="stat-label">Points</div><div class="stat-value gold">${totals.points}</div></div>
-                <div class="stat-item"><div class="stat-label">Races</div><div class="stat-value">${totals.races}</div></div>
-                <div class="stat-item"><div class="stat-label">Wins</div><div class="stat-value">${totals.wins}</div></div>
-                <div class="stat-item"><div class="stat-label">Podiums</div><div class="stat-value">${totals.podiums}</div></div>
-                <div class="stat-item hide-mob"><div class="stat-label">Poles</div><div class="stat-value">${totals.poles}</div></div>
-                ${titleSeasons.size ? `<div class="stat-item"><div class="stat-label">Titles</div><div class="stat-value gold">${titleSeasons.size}</div></div>` : ''}
-                <div class="stat-item hide-mob"><div class="stat-label">Seasons</div><div class="stat-value">${standings.length}</div></div>
+            <div class="section">
+                <div class="section-title">Team Record</div>
+                <div class="stat-bar in-section">
+                    <div class="stat-item"><div class="stat-label">Points</div><div class="stat-value gold">${totals.points}</div></div>
+                    <div class="stat-item"><div class="stat-label">Races</div><div class="stat-value">${totals.races}</div></div>
+                    <div class="stat-item"><div class="stat-label">Wins</div><div class="stat-value">${totals.wins}</div></div>
+                    <div class="stat-item"><div class="stat-label">Podiums</div><div class="stat-value">${totals.podiums}</div></div>
+                    <div class="stat-item hide-mob"><div class="stat-label">Poles</div><div class="stat-value">${totals.poles}</div></div>
+                    ${titleSeasons.size ? `<div class="stat-item"><div class="stat-label">Titles</div><div class="stat-value gold">${titleSeasons.size}</div></div>` : ''}
+                    <div class="stat-item hide-mob"><div class="stat-label">Seasons</div><div class="stat-value">${standings.length}</div></div>
+                </div>
+                <div class="stakes-note">All time · ${recordYears}</div>
             </div>` : ''}
 
             ${seasonStakesHTML}
