@@ -466,6 +466,25 @@ LABEL_RANK = {
     "Ligne Droite des Hunaudières": (8, "Hunaudières"),
     "Maison Blanche":               (9, "Maison Blanche"),
     "Courbe Dunlop":               (10, "Courbe Dunlop"),
+    # Spa-Francorchamps. Three of these are renamed on the way out,
+    # because OSM holds the official name and the point is the one
+    # drivers say: OSM's "Double Gauche" is Pouhon, its "Chicane" is the
+    # Bus Stop, and nobody says Courbe Paul Frere. "Campus" is the
+    # modern name for the corner older drivers still call Stavelot, and
+    # OSM is right, so that one is left alone.
+    "Eau Rouge":                    (1, "Eau Rouge"),
+    "Raidillon":                    (2, "Raidillon"),
+    "La Source":                    (3, "La Source"),
+    "Les Combes":                   (4, "Les Combes"),
+    "Double Gauche":                (5, "Pouhon"),
+    "Blanchimont":                  (6, "Blanchimont"),
+    "Chicane":                      (7, "Bus Stop"),
+    "Malmedy":                      (8, "Malmedy"),
+    "Fagnes":                       (9, "Fagnes"),
+    "Kemmel":                      (10, "Kemmel"),
+    "Bruxelles":                   (11, "Bruxelles"),
+    "Courbe Paul Frère":           (12, "Paul Frère"),
+    "Campus":                      (13, "Campus"),
     # The Nordschleife, for when that file is rebuilt.
     "Karussell":                    (1, "Karussell"),
     "Bergwerk":                     (2, "Bergwerk"),
