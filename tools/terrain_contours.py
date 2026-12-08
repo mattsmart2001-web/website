@@ -160,28 +160,39 @@ class CachedDem:
     separate fetcher collects a grid once and leaves it here. Written to
     answer at(lat, lon) so nothing downstream knows the difference.
 
-    The grid is in GT7 metres, on the same axes as everything else, which
-    makes the lookup an inversion of the projection the caller used on the
-    way in rather than a second coordinate system to keep straight. The
-    cache therefore belongs to the origin it was fetched for, and says so;
-    a mismatch is refused rather than silently sampling a field away.
+    The grid is in GT7 metres, in the frame of the origin it was fetched
+    for. The lookup is by latitude and longitude, which are absolute, so it
+    converts with the CACHE's origin and not the caller's. That matters: the
+    origin is itself a fitted number, and fitting it again against this data
+    moved Spa's by 17 m. Converting with the caller's origin would have
+    silently shifted every height by that much, and refusing to run would
+    have meant fetching the whole survey again to correct a fit the survey
+    itself had just improved.
+
+    What a different origin does mean is that the square of ground fetched
+    no longer sits quite where this run is sampling, so a wide disagreement
+    is worth a word before it reaches the edges.
     """
 
     def __init__(self, path, lat0, lon0):
         with open(path) as fh:
             d = json.load(fh)
         o = d.get("origin") or [None, None]
-        if (o[0] is None or abs(o[0] - lat0) > 1e-6 or abs(o[1] - lon0) > 1e-6):
-            raise SystemExit(
-                "that cache was fetched for origin %s and this run is %s,%s.\n"
-                "Fetch it again for this origin, or the heights land somewhere else."
-                % (o, lat0, lon0))
+        if o[0] is None:
+            raise SystemExit("that cache has no origin recorded, so its heights "
+                             "cannot be placed. Fetch it again.")
         self.d = d
         self.h = d["h"]
         self.nx, self.nz = d["nx"], d["nz"]
         self.x0, self.z0, self.step = d["x0"], d["z0"], d["step"]
-        self.lat0, self.lon0 = lat0, lon0
-        self.m_lon = 111320.0 * math.cos(math.radians(lat0))
+        self.lat0, self.lon0 = o[0], o[1]
+        self.m_lon = 111320.0 * math.cos(math.radians(self.lat0))
+        drift = math.hypot((lat0 - o[0]) * M_LAT,
+                           (lon0 - o[1]) * self.m_lon)
+        if drift > 250:
+            print("  note: the cache was fetched for an origin %.0f m from this "
+                  "one, so\n  its edges may not cover what is being sampled."
+                  % drift)
         self.attribution = d.get("attribution")
         self.source = d.get("source", "cache")
         self.fetched = 0
@@ -646,9 +657,16 @@ def main():
         print("\n  That spread is too wide. Either the origin is wrong, or the game's")
         print("  terrain differs from the real ground by more than contours can")
         print("  usefully sit under. Check the origin before trusting the rest.")
+    elif spread < 3:
+        # Only a national survey gets here. Against the global tiles the
+        # best Spa could manage was 10 m, and most of that was the tiles.
+        print("  Under three metres, which is the survey agreeing with the game")
+        print("  rather than the other way about. The origin is right to within")
+        print("  a metre or two and the ground is as real as this can make it.")
     else:
-        print("  A spread of a few tens of metres is expected: Polyphony adjust the")
-        print("  ground for racing, so the game's surface is not the real surface.")
+        print("  A spread of a few tens of metres is expected from the global")
+        print("  tiles: they are SRTM underneath, about 30 m of true resolution,")
+        print("  and Polyphony adjust the ground for racing on top of that.")
 
     print(f"\nsampling terrain ({dem.fetched} tiles so far)", end="", flush=True)
     grid = []
