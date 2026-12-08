@@ -1683,7 +1683,7 @@ async function fetchSeasonStakes(driverId) {
         // Rounds, not races. From season two a round holds a sprint and a
         // feature, so counting events would say twenty rounds left in a
         // ten round season and double the points still on the table.
-        sb.from('events').select('round, kind, points_system_id')
+        sb.from('events').select('id, round, kind, points_system_id')
             .eq('season_id', season.id).in('status', ['scheduled', 'in_progress']),
         sb.from('driver_standings').select('driver_id, points, wins, podiums').eq('season_id', season.id),
     ]);
@@ -1719,14 +1719,38 @@ async function fetchSeasonStakes(driverId) {
        season. driver_standings holds a row for anyone with a result in
        the season, which is exactly the right set.
 
-       Before the first race it is empty, and there is nothing honest
-       to say: no points, no order, and the whole roster theoretically
-       alive. The section stays hidden until the season has run. */
-    if (!standings?.length) return null;
-    const field = standings.map(s => ({
-        driver_id: s.driver_id,
-        points: Number(s.points || 0), wins: Number(s.wins || 0), podiums: Number(s.podiums || 0),
-    }));
+       Before the first race it is empty, and there is still no order
+       to report: everybody is on nothing, so any position would be an
+       accident of row order rather than a standing. But "every place
+       is still open" is true and worth saying, so the field falls back
+       to the entry list for the season's first round, which is exactly
+       who is about to race. Nobody is given a position, and best and
+       worst possible are shown on their own. */
+    const started = !!standings?.length;
+
+    let field;
+    if (started) {
+        field = standings.map(s => ({
+            driver_id: s.driver_id,
+            points: Number(s.points || 0), wins: Number(s.wins || 0), podiums: Number(s.podiums || 0),
+        }));
+    } else {
+        const rounds = (toCome || []).map(e => Number(e.round)).filter(Number.isFinite);
+        if (!rounds.length) return null;
+        const firstRound = Math.min(...rounds);
+        // Both races of round one, which share a field anyway.
+        const eventIds = (toCome || []).filter(e => Number(e.round) === firstRound).map(e => e.id);
+        if (!eventIds.length) return null;
+
+        const { data: ents } = await sb.from('entries').select('id').in('event_id', eventIds);
+        const entryIds = (ents || []).map(e => e.id);
+        if (!entryIds.length) return null;   // nobody entered yet, so nothing to say
+
+        const { data: eds } = await sb.from('entry_drivers').select('driver_id').in('entry_id', entryIds);
+        const ids = [...new Set((eds || []).map(r => r.driver_id).filter(Boolean))];
+        if (!ids.length) return null;
+        field = ids.map(id => ({ driver_id: id, points: 0, wins: 0, podiums: 0 }));
+    }
 
     const me = field.find(f => f.driver_id === driverId);
     if (!me) return null;
@@ -1742,7 +1766,7 @@ async function fetchSeasonStakes(driverId) {
         if (f.points + ceiling >= me.points) worst++;       // could reach or pass my floor
     });
 
-    return { seasonYear: season.year, remaining, currentPoints: me.points, currentPosition, totalDrivers: field.length, best, worst };
+    return { seasonYear: season.year, remaining, currentPoints: me.points, currentPosition, totalDrivers: field.length, best, worst, started };
 }
 
 // ============================================================
@@ -2056,10 +2080,11 @@ async function showProfile() {
         <div class="section">
             <div class="section-title">${seasonStakes.seasonYear} Championship Picture</div>
             <div class="stakes-bar">
+                ${seasonStakes.started ? `
                 <div class="stakes-item">
                     <div class="stakes-label">Currently</div>
                     <div class="stakes-value">P${seasonStakes.currentPosition}</div>
-                </div>
+                </div>` : ''}
                 <div class="stakes-item stakes-best">
                     <div class="stakes-label">Best Possible</div>
                     <div class="stakes-value">P${seasonStakes.best}</div>
@@ -2069,7 +2094,9 @@ async function showProfile() {
                     <div class="stakes-value">P${seasonStakes.worst}</div>
                 </div>
             </div>
-            <div class="stakes-note">${seasonStakes.currentPoints.toFixed(seasonStakes.currentPoints % 1 === 0 ? 0 : 1)} pts · ${seasonStakes.remaining} round${seasonStakes.remaining === 1 ? '' : 's'} left · P${seasonStakes.best}${seasonStakes.best === seasonStakes.worst ? '' : `–P${seasonStakes.worst}`} still mathematically possible</div>
+            <div class="stakes-note">${seasonStakes.started
+                ? `${seasonStakes.currentPoints.toFixed(seasonStakes.currentPoints % 1 === 0 ? 0 : 1)} pts · `
+                : 'Not started · '}${seasonStakes.remaining} round${seasonStakes.remaining === 1 ? '' : 's'} left · P${seasonStakes.best}${seasonStakes.best === seasonStakes.worst ? '' : `–P${seasonStakes.worst}`} still mathematically possible</div>
         </div>` : '';
 
     // Career stats table
