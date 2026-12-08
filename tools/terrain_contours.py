@@ -663,6 +663,13 @@ def main():
     marks = labels_from(a.labels, lat0, m_lon, cx, cz, radius) if a.labels else []
 
     doc = {"circuit": a.name, "interval_m": a.interval,
+           # Where GT7's (0,0) was taken to sit, and how well it agreed with
+           # the real ground. Written down because without it a file cannot
+           # be rebuilt, corrected or even checked later without working the
+           # registration out again from nothing, which is the hardest part
+           # of making one of these. The page ignores both.
+           "origin": [lat0, lon0],
+           "origin_spread_m": round(spread, 1),
            "y_offset_m": round(offset, 1),
            # The page fades the outer part of this disc to nothing, so it
            # needs to know where the middle is and how far it reaches.
