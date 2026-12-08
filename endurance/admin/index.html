@@ -5857,7 +5857,7 @@ async function viewEventLobbies(eventId, eventName, seasonId) {
                 <label for="lobby-size" style="font-size:0.74rem;color:var(--muted)">Size</label>
                 <input type="number" id="lobby-size" value="16" min="2" max="32" title="Drivers per split" style="width:62px;padding:0.44rem 0.5rem;background:var(--bg-2);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:0.85rem">
                 <button class="btn btn-primary" onclick="autoAllocateLobbies('${eventId}','${esc(eventName)}','${seasonId}')">Auto-allocate</button>
-                <button class="btn btn-ghost" onclick="notifyLobbies('${eventId}','${esc(eventName)}','${seasonId}')">Notify Drivers</button>
+                <button class="btn btn-ghost" title="Tells every driver their split, and gives the hosts their brief for both races: the sprint's settings, and the feature's with the reversed grid. One press does the whole round." onclick="notifyLobbies('${eventId}','${esc(eventName)}','${seasonId}')">Notify Drivers</button>
                 <button class="btn btn-ghost" onclick="exportSplitsCsv()">Export CSV</button>
                 <button class="btn-icon danger" onclick="clearAllLobbies('${eventId}','${esc(eventName)}','${seasonId}')">Clear All</button>
                 <button class="btn-icon danger" title="Remove this event's split-assignment and hosting messages from every driver's inbox — use once the event is over" onclick="deleteLobbyNotifications('${eventId}','${esc(eventName)}','${seasonId}')">Delete Notifications</button>
@@ -5876,7 +5876,6 @@ async function viewEventLobbies(eventId, eventName, seasonId) {
             `, mirrored ? 'Practice and the live test are set on the sprint, for the whole round.' : '')}
             ${feature ? toolRow('The feature', `
                 <span id="feature-race-state" class="badge badge-muted" title="Whether live timing is on air for the feature. It is its own race, so it goes on air separately from the sprint.">Feature: checking</span>
-                <button class="btn btn-primary" title="Send each host the feature brief: its own lobby settings, and the line telling them they are already in the lobby from the sprint and must set the reversed grid by hand. Drivers are not messaged, they were told their split when the sprint was notified." onclick="notifyLobbies('${feature.id}','${esc(feature.name)}','${seasonId}')">Notify Hosts</button>
                 <button class="btn btn-ghost" title="Put live timing on air for the feature, once the sprint is done and the grid is set. Same twenty minute window as the sprint." onclick="startLiveRace('${feature.id}','${esc(feature.name)}','feature-race-state','Feature')">Start Feature</button>
                 <button class="btn-icon danger" title="Take the feature's live timing off air and clear what is on it." onclick="stopLiveRace('${feature.id}','${esc(feature.name)}','feature-race-state','Feature')">Stop Feature</button>
                 <span class="tool-sep"></span>
@@ -6417,8 +6416,36 @@ async function removeEntryHost(entryId, driverName, eventId, eventName, seasonId
     await viewEventLobbies(eventId, eventName, seasonId);
 }
 
+/* One button for the round, because a round is one lobby racing twice and
+   nobody ever wanted to notify half of it.
+
+   The two races do send different things, which is why there were two
+   buttons. The sprint tells every driver their split and gives the hosts a
+   brief with the sprint's settings; the feature gives the hosts a second
+   brief with its own settings and the reversed grid. Both are needed, both
+   are wanted at the same moment, and admin is usually racing by the time
+   the second one mattered. So: one press, both briefs, drivers told once.
+*/
 async function notifyLobbies(eventId, eventName, seasonId) {
-    if (!confirm(`Send a split-assignment notification to every driver in "${eventName}"?\n\nEach driver will get a message in their portal inbox, an email, and a push notification if they've enabled one. Lobby hosts will additionally get hosting instructions in their inbox and by a separate email, and a summary will post to Discord #split-announcements.`)) return;
+    const feature = pairedFeatureOf(eventId);
+    if (!confirm(`Send a split-assignment notification to every driver in "${eventName}"?`
+        + `\n\nEach driver will get a message in their portal inbox, an email, and a push `
+        + `notification if they've enabled one. Lobby hosts will additionally get hosting `
+        + `instructions in their inbox and by a separate email, and a summary will post to `
+        + `Discord #split-announcements.`
+        + (feature ? `\n\nThe hosts will also get the feature's own brief, with its settings `
+                   + `and the reversed grid. Drivers are not messaged twice: the round is one `
+                   + `lobby and they have just been told which one.` : ''))) return;
+
+    await notifyRace(eventId, eventName, seasonId, false);
+    if (feature) await notifyRace(feature.id, feature.name, seasonId, true);
+}
+
+/* Notifying one race. hostsOnly stops after the host brief and its email,
+   which is what a paired feature wants: its drivers were told their split
+   when the sprint went out, and the round is one lobby, so there is nothing
+   new to tell them. */
+async function notifyRace(eventId, eventName, seasonId, hostsOnly) {
     const { data, error } = await sb.rpc('notify_lobby_assignments', { p_event_id: eventId });
     if (error)     { toast(error.message, 'error'); return; }
     if (!data?.ok) { toast(data?.error || 'Could not send.', 'error'); return; }
@@ -6460,6 +6487,13 @@ async function notifyLobbies(eventId, eventName, seasonId) {
             }
         }
     } catch (e) { console.warn('Host email dispatch error:', e); }
+
+    /* Everything past here talks to the whole field, and a paired feature
+       must not: it would be a second split email, a second post in
+       #split-announcements and a second push, all of them repeating the
+       sprint's. That is precisely what the old separate Notify Hosts
+       button did, because it ran this same function on the feature. */
+    if (hostsOnly) return;
 
     // Email every driver in the split (not just hosts) — the main nudge for
     // anyone who isn't on Discord or hasn't opted into push.
