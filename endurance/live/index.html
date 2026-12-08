@@ -3493,6 +3493,23 @@ const HEIGHT_EXAGGERATION = 6;
 // the right way round, because two bits of track that cross are far apart in
 // depth and land in different buckets.
 const DEPTH_BUCKETS = 16;
+/* Trees in the woods. Measured on Spa, whose file holds 28 shapes and
+   scatters to about thirteen thousand trees:
+
+     * 45 m apart is a wood rather than a plantation, and keeps the
+       scatter to forty milliseconds at load
+     * 1200 is what the draw can afford. Canvas path building, not the
+       maths, is the cost: 1200 trees is 3 ms against the terrain's own
+       10, 2600 is 12, and 10,000 is 135 and hopeless
+     * a tree is drawn at its real height and takes the map's own
+       vertical exaggeration with it, like everything else, which keeps
+       it in proportion to the hills it stands on
+     * under 2.5 px tall it is not a tree, it is a speck, so it is
+       skipped. That is the whole level-of-detail scheme: zoomed out to
+       the full circuit almost everything fails it and the flat green
+       wash carries the forest on its own */
+const TREE_SPACING_M = 45, TREE_CAP = 1200, TREE_THIN = 0.85;
+const TREE_HEIGHT_M = 22, TREE_MIN_PX = 2.5, TREE_WIDTH = 0.42, TREE_BANDS = 8;
 // How far the eye sits from the circuit, as a multiple of its longest side.
 // Lower is more dramatic and more distorted; this is about the strength of a
 // long camera lens.
@@ -4907,6 +4924,61 @@ function drawTrack(rows) {
         g.stroke();
     }
 
+    // The trees, over the contours because they stand up out of the ground
+    // the contours describe, and under the circuit because nothing goes over
+    // the circuit.
+    //
+    // Depth first, projection after. Projecting every tree in the file and
+    // thinning what came back was most of the cost and almost all of it was
+    // thrown away; depth on its own is four multiplies, so the thinning runs
+    // first and only survivors are projected. That alone took 2600 trees
+    // from 15 ms to 2.
+    //
+    // Batched into depth bands and filled once each, the same trick the
+    // relief uses. A fill per tree would be a thousand fills.
+    if (view3d && terrain && terrain.trees && terrain.trees.length) {
+        const bands = Array.from({ length: TREE_BANDS }, () => []);
+        const dSpanT = Math.max(1, maxV - minV);
+        let drawn = 0;
+        for (const t of terrain.trees) {
+            const zr = (t[0] - midX) * sinY + (t[1] - midZ) * cosY;
+            const nd = zr * sinT + (t[2] - yRef) * HEIGHT_EXAGGERATION * cosT;
+            const d = Math.max(0, Math.min(0.999, (nd - minV) / dSpanT));
+            // Thinned with distance: a far tree is a few pixels and there are
+            // a great many of them.
+            if (t[4] > 1 - TREE_THIN * (1 - d)) continue;
+            if (drawn >= TREE_CAP) break;
+            const b = S(t[0], t[1], t[2]);
+            if (b[0] < offW0 - 60 || b[0] > offE0 + 60
+             || b[1] < offN0 - 60 || b[1] > offS0 + 60) continue;
+            const a = S(t[0], t[1], t[2] + TREE_HEIGHT_M * t[3]);
+            const ph = b[1] - a[1];
+            if (ph < TREE_MIN_PX) continue;
+            bands[Math.floor(d * TREE_BANDS)].push(b[0], b[1], a[1], ph * TREE_WIDTH);
+            drawn++;
+        }
+        const litT = 0.34 + 0.92 * sun.bright;
+        for (let k = 0; k < TREE_BANDS; k++) {
+            const arr = bands[k];
+            if (!arr.length) continue;
+            // Nearer is lighter, the same way the ground and the contours go.
+            const nb = (k + 0.5) / TREE_BANDS;
+            g.fillStyle = `rgba(${Math.round((13 + 11 * nb) * litT + 7 * sun.warm)},`
+                        + `${Math.round((28 + 24 * nb) * litT)},`
+                        + `${Math.round((16 + 13 * nb) * litT)},`
+                        + `${(0.55 + 0.3 * nb).toFixed(2)})`;
+            g.beginPath();
+            for (let i = 0; i < arr.length; i += 4) {
+                const bx = arr[i], by = arr[i + 1], ay = arr[i + 2], w = arr[i + 3];
+                g.moveTo(bx - w / 2, by);
+                g.lineTo(bx, ay);
+                g.lineTo(bx + w / 2, by);
+                g.closePath();
+            }
+            g.fill();
+        }
+    }
+
     // The track itself: every car's whole path, joined into lines, in one
     // colour.
     //
@@ -5541,6 +5613,87 @@ function terrainSlug(name) {
 
 let terrain = null, terrainAsked = null;
 
+/* Trees, scattered through the woods once when the file loads.
+ *
+ *  The cover shapes say where the forest is and a flat green wash is a fair
+ *  way to draw that from above. Tilt the map, though, and a forest seen from
+ *  the side is the one thing on the landscape with a height, and leaving it
+ *  flat is what makes the Ardennes look like painted ground.
+ *
+ *  Scattered rather than stored: positions are a hundred kilobytes the file
+ *  does not need, and a jittered grid inside each shape's own box, tested
+ *  only against that shape, takes about forty milliseconds once.
+ *
+ *  Seeded, so the same wood comes back every time rather than rearranging
+ *  itself on a reload, and shuffled, because the draw loop stops at a cap
+ *  and the scatter comes out shape by shape and row by row. Cut that in
+ *  spatial order and the first few woods get every tree while the rest get
+ *  none, which is exactly what the first attempt looked like.
+ */
+function scatterTrees(d) {
+    const cover = d && d.cover;
+    if (!Array.isArray(cover) || !cover.length) return null;
+    const R = d.relief;
+    if (!R || !R.h) return null;
+    const groundAt = (x, z) => {
+        const i = Math.round((x - R.x0) / R.step), j = Math.round((z - R.z0) / R.step);
+        if (i < 0 || j < 0 || i >= R.nx || j >= R.nz) return null;
+        const h = R.h[j * R.nx + i];
+        return h == null ? null : h;
+    };
+    // The landscape is a disc and it fades to nothing at the rim. A cover
+    // shape that crosses the rim is kept whole by the generator, so without
+    // this the wood carries on past the edge of the world and stands there
+    // on ground that has faded away: 2,034 of Spa's trees, in a hard line.
+    // Dropped outright past the edge, and thinned through the fade, so the
+    // forest runs out where the ground does.
+    const tcx = (d.centre || [0, 0])[0], tcz = (d.centre || [0, 0])[1];
+    const trad = d.radius_m || 0;
+    let s = 2317;
+    const rnd = () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
+    const inRing = (p, x, z) => {
+        let inside = false;
+        for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+            const xi = p[i][0], zi = p[i][1], xj = p[j][0], zj = p[j][1];
+            if (((zi > z) !== (zj > z)) && (x < (xj - xi) * (z - zi) / (zj - zi) + xi)) inside = !inside;
+        }
+        return inside;
+    };
+    const out = [];
+    for (const c of cover) {
+        if (c.k !== 'forest' || !c.p || c.p.length < 4) continue;
+        let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+        for (const q of c.p) {
+            if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0];
+            if (q[1] < z0) z0 = q[1]; if (q[1] > z1) z1 = q[1];
+        }
+        for (let z = z0; z < z1; z += TREE_SPACING_M) {
+            for (let x = x0; x < x1; x += TREE_SPACING_M) {
+                const jx = x + (rnd() - 0.5) * TREE_SPACING_M * 0.9;
+                const jz = z + (rnd() - 0.5) * TREE_SPACING_M * 0.9;
+                if (trad) {
+                    const r = Math.hypot(jx - tcx, jz - tcz) / trad;
+                    if (r >= 1) continue;
+                    if (rnd() > Math.min(1, (1 - r) / 0.34)) continue;
+                }
+                if (!inRing(c.p, jx, jz)) continue;
+                const h = groundAt(jx, jz);
+                if (h == null) continue;
+                // x, z, ground height, size jitter, and a rank that decides
+                // whether this one survives the thinning. Fixed here so the
+                // same trees drop out of every frame instead of flickering.
+                out.push([jx, jz, h, 0.7 + rnd() * 0.6, rnd()]);
+            }
+        }
+    }
+    if (!out.length) return null;
+    for (let i = out.length - 1; i > 0; i--) {
+        const j = Math.floor(rnd() * (i + 1));
+        const t = out[i]; out[i] = out[j]; out[j] = t;
+    }
+    return out;
+}
+
 async function loadTerrain(circuitName) {
     const slug = terrainSlug(circuitName);
     if (!slug || terrainAsked === slug) return;
@@ -5563,6 +5716,7 @@ async function loadTerrain(circuitName) {
                 line.b = [x0, z0, x1, z1];
             }
             terrain = d;
+            terrain.trees = scatterTrees(d);
             // Credit where it is due, and only while it is on screen.
             const c = document.getElementById('terrain-credit');
             if (c) c.hidden = false;
