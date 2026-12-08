@@ -4571,13 +4571,40 @@ function drawTrack(rows) {
         const DEPTHS = 10, TONES = 16;
         const cells = new Map();
         const hAt = (i, j) => R.h[j * R.nx + i];
-        for (let j = 0; j < R.nz - 1; j++) {
-            for (let i = 0; i < R.nx - 1; i++) {
-                const h00 = hAt(i, j), h10 = hAt(i + 1, j),
-                      h01 = hAt(i, j + 1), h11 = hAt(i + 1, j + 1);
+        // How many grid cells to take at a time.
+        //
+        // The fills are batched by depth and tone, so they do not scale with
+        // the grid, but this loop does: four projections and a slope for
+        // every cell, which is the ten milliseconds a redraw costs on a
+        // desktop and fifteen on a phone. A grid at half the spacing is four
+        // times the cells and four times that, which is a phone under twenty
+        // frames a second before a single car is drawn.
+        //
+        // Zooming in does not help, which is worth writing down because it
+        // looks as though it should. The off-screen test below runs after
+        // all four projections, so a cell outside the view costs the same as
+        // one inside it; only the disc test above is early, and that throws
+        // away the same fraction at every zoom. So the loop costs what the
+        // grid costs, full stop.
+        //
+        // So the file can be fine and the drawing need not be: cells are
+        // taken in strides to keep each drawn quad about a hundred metres
+        // across, which is the cost there has always been and as much as a
+        // backdrop needs. The finer grid still earns its place, because
+        // reliefHeightAt reads it directly and that is what sits the cars
+        // and the track on the ground.
+        //
+        // A file at the old hundred-metre spacing comes out at stride one,
+        // so nothing already shipped draws differently.
+        const rStride = Math.max(1, Math.round(100 / R.step));
+        const rStep = R.step * rStride;
+        for (let j = 0; j + rStride < R.nz; j += rStride) {
+            for (let i = 0; i + rStride < R.nx; i += rStride) {
+                const h00 = hAt(i, j), h10 = hAt(i + rStride, j),
+                      h01 = hAt(i, j + rStride), h11 = hAt(i + rStride, j + rStride);
                 if (h00 == null || h10 == null || h01 == null || h11 == null) continue;
                 const x = R.x0 + i * R.step, z = R.z0 + j * R.step;
-                const xm = x + R.step / 2, zm = z + R.step / 2;
+                const xm = x + rStep / 2, zm = z + rStep / 2;
                 // Outside the disc, where the file's own contours stop.
                 let edge = 1;
                 if (tr0) {
@@ -4585,8 +4612,8 @@ function drawTrack(rows) {
                     if (r >= 1) continue;
                     edge = Math.max(0, Math.min(1, (1 - r) / 0.34));
                 }
-                const p00 = S(x, z, h00), p10 = S(x + R.step, z, h10);
-                const p11 = S(x + R.step, z + R.step, h11), p01 = S(x, z + R.step, h01);
+                const p00 = S(x, z, h00), p10 = S(x + rStep, z, h10);
+                const p11 = S(x + rStep, z + rStep, h11), p01 = S(x, z + rStep, h01);
                 if ((p00[0] < offW0 && p10[0] < offW0 && p11[0] < offW0 && p01[0] < offW0)
                  || (p00[0] > offE0 && p10[0] > offE0 && p11[0] > offE0 && p01[0] > offE0)
                  || (p00[1] < offN0 && p10[1] < offN0 && p11[1] < offN0 && p01[1] < offN0)
@@ -4605,7 +4632,7 @@ function drawTrack(rows) {
                 // Adenau valley somewhere to go.
                 const sh = (dzdx === 0 && dzdz === 0) ? 0.5
                     : 0.5 + 0.5 * Math.cos(Math.atan2(dzdz, dzdx) - sun.from)
-                          * Math.min(1, Math.hypot(dzdx, dzdz) / (R.step * 0.12));
+                          * Math.min(1, Math.hypot(dzdx, dzdz) / (rStep * 0.12));
                 const t = Math.max(0, Math.min(1,
                     ((h00 + h10 + h01 + h11) / 4 - minY) / hSpan));
                 const q = world(xm, zm, (h00 + h10 + h01 + h11) / 4);
