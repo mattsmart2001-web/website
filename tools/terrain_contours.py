@@ -152,6 +152,70 @@ class Dem:
         return acc
 
 
+class CachedDem:
+    """Heights already fetched into a file, sampled the same way Dem is.
+
+    A national LiDAR survey is a hundred times finer than the global tiles
+    but none of them serves a raster this script can simply download, so a
+    separate fetcher collects a grid once and leaves it here. Written to
+    answer at(lat, lon) so nothing downstream knows the difference.
+
+    The grid is in GT7 metres, on the same axes as everything else, which
+    makes the lookup an inversion of the projection the caller used on the
+    way in rather than a second coordinate system to keep straight. The
+    cache therefore belongs to the origin it was fetched for, and says so;
+    a mismatch is refused rather than silently sampling a field away.
+    """
+
+    def __init__(self, path, lat0, lon0):
+        with open(path) as fh:
+            d = json.load(fh)
+        o = d.get("origin") or [None, None]
+        if (o[0] is None or abs(o[0] - lat0) > 1e-6 or abs(o[1] - lon0) > 1e-6):
+            raise SystemExit(
+                "that cache was fetched for origin %s and this run is %s,%s.\n"
+                "Fetch it again for this origin, or the heights land somewhere else."
+                % (o, lat0, lon0))
+        self.d = d
+        self.h = d["h"]
+        self.nx, self.nz = d["nx"], d["nz"]
+        self.x0, self.z0, self.step = d["x0"], d["z0"], d["step"]
+        self.lat0, self.lon0 = lat0, lon0
+        self.m_lon = 111320.0 * math.cos(math.radians(lat0))
+        self.attribution = d.get("attribution")
+        self.source = d.get("source", "cache")
+        self.fetched = 0
+        self.outside = 0
+
+    def at(self, lat, lon):
+        x = (lon - self.lon0) * self.m_lon
+        z = (self.lat0 - lat) * M_LAT
+        fx = (x - self.x0) / self.step
+        fz = (z - self.z0) / self.step
+        i, j = int(math.floor(fx)), int(math.floor(fz))
+        dx, dz = fx - i, fz - j
+        acc, wsum = 0.0, 0.0
+        for oi, oj, w in ((0, 0, (1 - dx) * (1 - dz)), (1, 0, dx * (1 - dz)),
+                          (0, 1, (1 - dx) * dz), (1, 1, dx * dz)):
+            ii, jj = i + oi, j + oj
+            if ii < 0 or jj < 0 or ii >= self.nx or jj >= self.nz:
+                continue
+            v = self.h[jj * self.nx + ii]
+            if v is None:
+                continue
+            acc += v * w
+            wsum += w
+        if wsum <= 0:
+            # Off the edge of what was fetched. Clamped to the nearest
+            # corner rather than returning nothing, because the caller
+            # samples a square and the disc inside it is what gets drawn.
+            self.outside += 1
+            ii = min(max(i, 0), self.nx - 1)
+            jj = min(max(j, 0), self.nz - 1)
+            return self.h[jj * self.nx + ii]
+        return acc / wsum
+
+
 # ------------------------------------------------------- marching squares ----
 def contours(grid, x0, z0, step, level):
     """Segments where the surface crosses one height, in grid coordinates.
@@ -513,6 +577,11 @@ def main():
                     help="keep the sampled square instead of clipping to a circle")
     ap.add_argument("--grid", type=float, default=25.0, help="sampling step, metres")
     ap.add_argument("--zoom", type=int, default=13)
+    ap.add_argument("--dem-cache", default=None,
+                    help="heights fetched earlier by a national survey "
+                         "fetcher (see wallonia_mnt.py) instead of the "
+                         "global tiles. Must have been fetched for this "
+                         "same --origin.")
     ap.add_argument("--simplify", type=float, default=6.0)
     ap.add_argument("--relief-grid", type=int, default=80,
                     help="cells across for the shaded surface; 0 for none")
@@ -560,7 +629,7 @@ def main():
     print(f"circuit spans {max(xs)-min(xs):.0f} x {max(zs)-min(zs):.0f} m, "
           f"sampling {nx} x {nz} = {nx*nz:,} points at {a.grid:.0f} m")
 
-    dem = Dem(a.zoom, a.url)
+    dem = CachedDem(a.dem_cache, lat0, lon0) if a.dem_cache else Dem(a.zoom, a.url)
 
     # The vertical offset first, from the track itself, so a wrong origin is
     # caught before spending time on a grid.
@@ -708,7 +777,9 @@ def main():
            # that order and skips any that would collide.
            **({"labels": marks} if a.labels else {}),
            "note": "Heights are in GT7's own vertical frame, matching live_track_path.y",
-           "attribution": ATTRIBUTION, "lines": out}
+           "attribution": getattr(dem, "attribution", None) or ATTRIBUTION,
+           "elevation_source": getattr(dem, "source", "terrain-tiles"),
+           "lines": out}
     with open(a.out, "w") as fh:
         json.dump(doc, fh, separators=(",", ":"))
     import os
