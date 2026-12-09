@@ -4920,12 +4920,23 @@ async function viewEventEntries(eventId, eventName, seasonId) {
     const addOneBtn = `<button class="btn-icon"
         onclick="openAddOneDriverModal('${eventId}','${esc(eventName)}','${seasonId}')">+ Add One Driver</button>`;
 
+    // An entry's car is a snapshot taken when it was created, and
+    // Register All Drivers only ever inserts, so it cannot correct one.
+    // A team that changed manufacturer, or picked a different Gr.3 car,
+    // after registering keeps the old car on its entry and live timing
+    // shows that old car. This rewrites the snapshot from what is true
+    // now. Safe to press any time before the round is raced.
+    const refreshCarsBtn = data.length > 0
+        ? `<button class="btn-icon" onclick="refreshEntryCars('${eventId}','${esc(eventName)}','${seasonId}')">Refresh Cars</button>`
+        : '';
+
     panel.innerHTML = `
         <div class="section-card">
             <div class="section-card-header">
                 <span class="section-card-title">Entries — ${esc(eventName)}</span>
                 <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap">
                     ${removeAllBtn}
+                    ${refreshCarsBtn}
                     ${addOneBtn}
                     ${headerBtn}
                 </div>
@@ -5173,6 +5184,62 @@ async function registerAllSeasonTeams(eventId, eventName, seasonId) {
         soloToInsert.length  ? `${soloToInsert.length} solo` : '',
     ].filter(Boolean).join(' + ');
     toast(`Registered ${summary}.${skippedTeams.length ? ` ${skippedTeams.length} team${skippedTeams.length === 1 ? '' : 's'} skipped (all drivers unavailable).` : ''}`, 'success');
+    await viewEventEntries(eventId, eventName, seasonId);
+}
+
+/*  Refresh Cars
+ *
+ *  The missing half of registration. Register All Drivers inserts and
+ *  nothing more, so an entry's car is frozen at the moment it was
+ *  created. Everything behind it can still move: a team switches
+ *  manufacturer for the season, a team picks a different Gr.3 car, a
+ *  free agent changes marque. The entry never hears about it, and
+ *  because live timing reads the entry first, the entry is what the
+ *  grid shows. A team that registered as McLaren and is now AMG shows
+ *  a McLaren all evening.
+ *
+ *  242 does the work, on the sprint, so the round's feature follows
+ *  through 224's mirror. It will not touch a locked round, and it
+ *  cannot invent a manufacturer for a driver who has none: those are
+ *  listed separately so they can be fixed on the driver record.
+ */
+async function refreshEntryCars(eventId, eventName, seasonId) {
+    if (!confirm(`Refresh every car on "${eventName}" from the teams and drivers as they stand now?\n\n`
+        + `Each entry's car is a snapshot taken when it was registered. This rewrites it: the team's car for the season, `
+        + `or the driver's own car for a solo entry. Splits, car numbers and driver line-ups are left alone.\n\n`
+        + `A round that has been raced is refused, so nothing already in the record can change.`)) return;
+
+    const { data, error } = await sb.rpc('refresh_entry_cars', { p_event_id: eventId });
+    if (error) { toast(error.message, 'error'); return; }
+
+    if (data?.skipped) { toast(`Nothing changed — ${data.skipped}.`, 'info'); return; }
+
+    const changes = data?.changes || [];
+    const total   = (data?.teams_changed || 0) + (data?.solos_changed || 0);
+
+    const { data: blanks } = await sb.rpc('entries_without_a_car', { p_event_id: eventId });
+
+    if (!total) {
+        toast(blanks?.length
+            ? `Every car was already correct. ${blanks.length} driver${blanks.length === 1 ? ' has' : 's have'} no manufacturer set.`
+            : 'Every car was already correct.',
+            blanks?.length ? 'info' : 'success');
+    } else {
+        // Worth reading rather than glancing at: this is the list of
+        // cars that were wrong on the grid a moment ago.
+        alert(`${total} car${total === 1 ? '' : 's'} corrected on "${eventName}":\n\n`
+            + changes.map(c => `  ${c.who} · ${c.was || 'blank'} -> ${c.now}`).join('\n')
+            + (data.was_a_feature ? `\n\nRun on the round's sprint, so the feature follows.` : ''));
+        toast(`Refreshed ${total} car${total === 1 ? '' : 's'}.`, 'success');
+    }
+
+    if (blanks?.length) {
+        alert(`${blanks.length} driver${blanks.length === 1 ? '' : 's'} still ${blanks.length === 1 ? 'has' : 'have'} no car, `
+            + `because ${blanks.length === 1 ? 'their driver record has' : 'their driver records have'} no manufacturer set. `
+            + `Refreshing cannot fix this — set the manufacturer on the driver, then refresh again.\n\n`
+            + blanks.map(b => `  ${b.display_name}${b.team_name ? ` · ${b.team_name}` : ' · no team'}`).join('\n'));
+    }
+
     await viewEventEntries(eventId, eventName, seasonId);
 }
 
@@ -10601,7 +10668,9 @@ function renderGuide() {
                     'Click <strong>Register All Drivers</strong> to auto-add every team registered to the season plus free-agent drivers. Anyone with a recorded round ban is skipped.',
                     'Or add entries individually with <strong>Add Entry</strong>.',
                     'Confirm every competing driver appears in the list. The feature\'s field now matches, without you doing anything.',
+                    'Click <strong>Refresh Cars</strong> and read what it reports. Register All Drivers only ever adds, so it cannot correct an entry it created earlier. Refresh Cars rewrites every car from the teams and drivers as they stand now, and names anyone left without one.',
                 ])}
+                ${warn('Register All Drivers is add-only. If a team changed manufacturer, or picked a different Gr.3 car, after it was first registered, its entry keeps the old car and pressing Register All Drivers again does nothing at all. Live timing reads the entry, so that is the car the whole grid sees on race night. <strong>Refresh Cars</strong> is the only thing that fixes it.')}
                 ${h('Step 2: Splits and hosts (sprint only)')}
                 ${ol([
                     'Click <strong>Splits</strong> on the <strong>sprint</strong> row. This opens the round\'s one panel, and it carries both races.',
