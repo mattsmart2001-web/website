@@ -1866,7 +1866,12 @@ function splitHtml(lobby, rows, showFuel) {
     // Whether every car here is the same car, which decides if naming it
     // on each row is information or wallpaper.
     const cars = new Set(rows.map(r => r.car_name).filter(Boolean));
-    const sameCar = cars.size <= 1;
+    // One row is not a field of identical cars, it is one car. Suppressing
+    // the name there was reading "they are all the same" off a sample of
+    // one, and with a marque that has no logo recorded the row then named
+    // no car at all, which is the one thing the fallback above exists to
+    // prevent. A split needs at least two rows before they can agree.
+    const sameCar = rows.length > 1 && cars.size <= 1;
     const key = String(lobby ?? 0);
     const collapsed = collapsedSplits.has(key);
     const focused = focusedSplit === key;
