@@ -3315,6 +3315,22 @@ async function loadCoverage(eventId) {
 // the two should agree. It is still a thousandth of the distance between two
 // circuits that merely overlap in coordinates.
 const MATCH_M = 250;
+// And how far off the circuit's own height range a car may be before the
+// same conclusion is drawn from its height alone.
+//
+// The test used to be x and z only. GT7 reports the menu scene's
+// coordinates while a driver sits in a lobby, and at Spa one landed 138 m
+// from the line, comfortably inside the 250 m allowed for a pit lane, and
+// 72 m below the lowest point of the circuit. Two dimensions said "near
+// enough", so it was drawn, and HEIGHT_EXAGGERATION multiplied that 72 m
+// by six and flung the dot off the map, which is what a driver watching it
+// described as being a hundred metres below and off to the side.
+//
+// Forty metres is deliberately generous. The traced line is one car's
+// racing line, so a kerb, a gravel trap or a pit lane sits a few metres
+// off it in height, never forty, and the cost of being wrong in the strict
+// direction is hiding a car that is really out there.
+const HEIGHT_MARGIN_M = 40;
 
 // Whether the outline is a finished lap, as the server records it.
 //
@@ -3348,8 +3364,27 @@ function findStrays(rows) {
     // radius, and would be called a stray.
     const lim = MATCH_M * MATCH_M;
     const maxSeg = MAX_SEGMENT_M * MAX_SEGMENT_M;
+    // The height the circuit actually occupies, from the outline itself.
+    let loY = Infinity, hiY = -Infinity;
+    for (const p of baseLoop) {
+        if (p[2] == null) continue;
+        if (p[2] < loY) loY = p[2];
+        if (p[2] > hiY) hiY = p[2];
+    }
+    const haveY = loY <= hiY;
     rows.forEach(r => {
         if (r.x == null || r.z == null) return;
+        // Height first: it is one comparison against a car that the scan
+        // below would walk the whole outline for, and it is the test that
+        // catches a lobby camera sitting near the middle of the circuit.
+        //
+        // A null height is an older reporter that has never sent one, not a
+        // car somewhere else, so it is judged on x and z alone as before.
+        if (haveY && r.y != null
+            && (r.y < loY - HEIGHT_MARGIN_M || r.y > hiY + HEIGHT_MARGIN_M)) {
+            out.add(r.driver_id);
+            return;
+        }
         let best = Infinity;
         for (let i = 0; i < baseLoop.length - 1; i++) {
             const ax = baseLoop[i][0], az = baseLoop[i][1];
