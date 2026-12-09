@@ -4834,22 +4834,28 @@ async function viewEventEntries(eventId, eventName, seasonId) {
     // where the field is built.
     let driftBanner = '';
     try {
-        const { data: drift } = await sb.rpc('team_marque_drift', { p_season_id: seasonId });
+        const { data: drift } = await sb.rpc('entry_car_drift', { p_event_id: eventId });
         if (drift?.length) {
+            const teams = drift.filter(d => d.source === 'team').length;
+            const solos = drift.length - teams;
+            const why = [
+                teams ? `${teams} team${teams === 1 ? '' : 's'} whose marque for this season moved on without the registration` : '',
+                solos ? `${solos} free agent${solos === 1 ? '' : 's'} who changed car in their own profile after entering` : '',
+            ].filter(Boolean).join(', and ');
             driftBanner = `
         <div style="margin:0.9rem 1.25rem 0;padding:0.85rem 1rem;background:linear-gradient(180deg,rgba(248,113,113,0.12),rgba(248,113,113,0.05));border:1px solid rgba(248,113,113,0.35);border-radius:8px">
-            <div style="font-weight:700;color:#fca5a5;font-size:0.85rem;margin-bottom:0.2rem">${drift.length} team${drift.length === 1 ? '' : 's'} registered under the wrong marque</div>
-            <div style="font-size:0.78rem;color:var(--muted);margin-bottom:0.65rem">These teams changed marque, but their registration for this season did not follow, so their entries carry the old car. Fix the marque in <strong>Seasons &rarr; Teams</strong>, then press <strong>Refresh Cars</strong>. Registering again will not help.</div>
+            <div style="font-weight:700;color:#fca5a5;font-size:0.85rem;margin-bottom:0.2rem">${drift.length} ${drift.length === 1 ? 'car is' : 'cars are'} not what the entry says</div>
+            <div style="font-size:0.78rem;color:var(--muted);margin-bottom:0.65rem">${esc(why)}. Live timing reads the entry, so this is what the grid would see on race night. Press <strong>Refresh Cars</strong> to correct them. Registering again will not: it re-reads the same source.${teams ? ' A team whose marque is itself wrong must be fixed in <strong>Seasons &rarr; Teams</strong> first.' : ''}</div>
             <div style="display:flex;flex-wrap:wrap;gap:0.4rem">
                 ${drift.map(d => `<span style="display:inline-flex;align-items:center;gap:0.45rem;background:var(--bg-2);border:1px solid var(--border);border-radius:999px;padding:0.2rem 0.7rem;font-size:0.78rem">
-                    <strong>${esc(d.team_name)}</strong>
-                    <span style="color:var(--muted);font-size:0.72rem">${esc(d.registered || 'none')} &rarr; ${esc(d.marque_now)}</span>
+                    <strong>${esc(d.who)}</strong>
+                    <span style="color:var(--muted);font-size:0.72rem">${esc(d.on_entry || 'blank')} &rarr; ${esc(d.should_be)}</span>
                 </span>`).join('')}
             </div>
         </div>`;
         }
     } catch (e) {
-        // 244 not run yet. The panel is more use without the banner than
+        // 245 not run yet. The panel is more use without the banner than
         // not at all, so this is deliberately quiet.
     }
 
