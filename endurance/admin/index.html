@@ -6068,12 +6068,16 @@ async function showOutlineState(eventId) {
     const who = data?.drawn_by
         ? ` · ${data.pinned ? 'named: ' : ''}${data.drawn_by}`
         : '';
+    // 243: a round's outline belongs to the round. A race that traced
+    // nothing of its own reads the other race's, so say so rather than
+    // let this race look as though it drew one.
+    const from = data?.inherited ? ' · from the sprint' : '';
     if (!pts) {
         el.className = 'badge badge-muted';
         el.textContent = `Outline: none yet${who}`;
     } else if (data?.closed) {
         el.className = 'badge badge-gold';
-        el.textContent = `Outline: ${pts} points · complete`;
+        el.textContent = `Outline: ${pts} points · complete${from}`;
     } else if (data?.armed) {
         el.className = 'badge badge-muted';
         el.textContent = `Outline: ${pts} points · tracing${who}`;
