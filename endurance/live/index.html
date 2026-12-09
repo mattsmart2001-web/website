@@ -1979,6 +1979,13 @@ async function renderIdle(trackState) {
     // recreate the canvas twice a second, which makes a drag impossible:
     // the element being dragged stops existing mid-gesture. The same
     // reason the live shell is built once.
+    // The circuit's terrain, clock and record. On the live page these ride
+    // in on the first car, via loadCircuitRecord(data[0].event_id), which
+    // is no use at all when the whole point is that there are no cars. The
+    // track state carries the same event id, so the backdrop can be built
+    // without one. Guarded internally against being asked twice.
+    if (haveOutline && state.event_id) loadCircuitRecord(state.event_id);
+
     if (haveOutline && document.getElementById('idle-shell')) {
         await loadBasePath(state);
         drawTrack([]);
@@ -3032,7 +3039,7 @@ function hoverDriver(id) {
     // up, and takes the highlight as a class rather than a redraw.
     document.querySelectorAll('.mb-row').forEach(el =>
         el.classList.toggle('hot', id !== null && el.dataset.driver === id));
-    if (lastRows) drawTrack(lastRows);
+    redrawMap();
     drawLapChart();
 }
 try {
@@ -3844,7 +3851,7 @@ function turnMap(dir) {
         flatYaw = flatStep * Math.PI * 2 / TURN_STEPS;
     }
     syncZoomButtons();
-    if (lastRows) drawTrack(lastRows);
+    redrawMap();
 }
 
 function resetView() {
@@ -3853,7 +3860,7 @@ function resetView() {
     flatYaw = 0; flatStep = 0;
     endIntro();
     syncZoomButtons();
-    if (lastRows) drawTrack(lastRows);
+    redrawMap();
 }
 
 function setView3d(on) {
@@ -3870,7 +3877,7 @@ function setView3d(on) {
     syncZoomButtons();
     saveSplitPrefs();
     setMapHint();
-    if (lastRows) drawTrack(lastRows);
+    redrawMap();
 }
 
 /** Keeps the circuit from being dragged off the edge: panning is bounded by
@@ -3917,7 +3924,7 @@ function zoomAt(sx, sy, factor) {
     view.y = sy - cy - (sy - cy - view.y) * k;
     view.scale = next;
     syncZoomButtons();
-    if (lastRows) drawTrack(lastRows);
+    redrawMap();
 }
 
 // ---------------------------------------------------------------
@@ -3965,7 +3972,7 @@ function startIntro() {
         const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
         yaw  = VIEW_YAW  * e;
         tilt = VIEW_TILT * e;
-        if (lastRows) drawTrack(lastRows);
+        redrawMap();
         if (t >= 1) { endIntro(); syncZoomButtons(); return; }
         introRaf = requestAnimationFrame(frame);
     };
@@ -4063,7 +4070,7 @@ function bindMapControls() {
         }
         lastPt = p;
         syncZoomButtons();
-        if (lastRows) drawTrack(lastRows);
+        redrawMap();
     });
     const endDrag = e => {
         if (!dragging) return;
@@ -4095,7 +4102,7 @@ function bindMapControls() {
         view.x += m[0] - pinch.m[0];
         view.y += m[1] - pinch.m[1];
         if (pinch.d > 0) zoomAt(m[0], m[1], d / pinch.d);
-        else { syncZoomButtons(); if (lastRows) drawTrack(lastRows); }
+        else { syncZoomButtons(); redrawMap(); }
         pinch = { d, m };
         mapWasTurned();   // on a touchscreen this is the gesture the hint asks for
     }, { passive: false });
@@ -4155,13 +4162,13 @@ function bindMapControls() {
         if (clockSource === 'race') return;
         clockStep = (clockStep + 1) % CLOCK_STEPS.length;
         refreshSun();
-        if (lastRows) drawTrack(lastRows);
+        redrawMap();
     });
     document.getElementById('view-names')?.addEventListener('click', () => {
         showNames = !showNames;
         saveSplitPrefs();
         syncNamesButton();
-        if (lastRows) drawTrack(lastRows);
+        redrawMap();
     });
 
     syncZoomButtons();
@@ -5797,7 +5804,7 @@ async function loadTerrain(circuitName) {
             // Credit where it is due, and only while it is on screen.
             const c = document.getElementById('terrain-credit');
             if (c) c.hidden = false;
-            if (lastRows) drawTrack(lastRows);
+            redrawMap();
         }
     } catch (_) {
         // No terrain is a missing backdrop, not a broken map.
@@ -6023,6 +6030,22 @@ function bindDriverCards() {
 let failures = 0;
 let lastRows = null;       // so a click redraws at once rather than at the next poll
 
+/*  Repaint the map now, rather than at the next poll.
+ *
+ *  Every zoom, tilt, turn, drag and setting toggle goes through here. It
+ *  used to be written out as "if (lastRows) drawTrack(lastRows)" at each
+ *  site, which was right while the only page carrying a map was the one
+ *  with cars on it. The idle page has a map and no cars, so lastRows is
+ *  null there and every one of those handlers quietly did nothing: the
+ *  canvas repainted only on the poll, which is about one frame a second
+ *  and feels like the page is broken rather than empty.
+ */
+function redrawMap() {
+    if (lastRows) { drawTrack(lastRows); return; }
+    // No cars, but there is still a circuit to move about.
+    if (document.getElementById('idle-shell')) drawTrack([]);
+}
+
 // ---------------------------------------------------------------
 // Lap times, while they are happening.
 //
@@ -6175,14 +6198,14 @@ function bindReplay() {
         // pinned a second and a half behind would be a bug nobody could
         // name, since it would look almost right.
         replayAt = k >= 0.999 ? null : range[0] + (range[1] - range[0]) * k;
-        if (lastRows) drawTrack(lastRows);
+        redrawMap();
         updateReplayBar();
     });
     const live = document.getElementById('replay-live');
     if (live) live.onclick = () => {
         replayAt = null;
         bar.value = bar.max;
-        if (lastRows) drawTrack(lastRows);
+        redrawMap();
         updateReplayBar();
     };
 }
@@ -6993,7 +7016,7 @@ document.addEventListener('visibilitychange', () => {
     // The animation loop books the next frame from inside the last one, so
     // a tab that goes away stops booking and has to be started again rather
     // than simply resuming. One redraw does it: that draw books the next.
-    if (lastRows) drawTrack(lastRows);
+    redrawMap();
 });
 
 // Drawn once even when the page opens in a background tab, so there is
