@@ -4825,6 +4825,34 @@ async function viewEventEntries(eventId, eventName, seasonId) {
             </div>
         </div>` : '';
 
+    // 244: a team's marque and its registration for this season can
+    // disagree. Registration builds entries from the REGISTRATION, so a
+    // team that switched marque without the season following it enters
+    // the round in its old car, and re-registering cannot fix that: it
+    // re-reads the very thing that is wrong. Silent until somebody
+    // notices the wrong car on live timing mid-race, so it is said here,
+    // where the field is built.
+    let driftBanner = '';
+    try {
+        const { data: drift } = await sb.rpc('team_marque_drift', { p_season_id: seasonId });
+        if (drift?.length) {
+            driftBanner = `
+        <div style="margin:0.9rem 1.25rem 0;padding:0.85rem 1rem;background:linear-gradient(180deg,rgba(248,113,113,0.12),rgba(248,113,113,0.05));border:1px solid rgba(248,113,113,0.35);border-radius:8px">
+            <div style="font-weight:700;color:#fca5a5;font-size:0.85rem;margin-bottom:0.2rem">${drift.length} team${drift.length === 1 ? '' : 's'} registered under the wrong marque</div>
+            <div style="font-size:0.78rem;color:var(--muted);margin-bottom:0.65rem">These teams changed marque, but their registration for this season did not follow, so their entries carry the old car. Fix the marque in <strong>Seasons &rarr; Teams</strong>, then press <strong>Refresh Cars</strong>. Registering again will not help.</div>
+            <div style="display:flex;flex-wrap:wrap;gap:0.4rem">
+                ${drift.map(d => `<span style="display:inline-flex;align-items:center;gap:0.45rem;background:var(--bg-2);border:1px solid var(--border);border-radius:999px;padding:0.2rem 0.7rem;font-size:0.78rem">
+                    <strong>${esc(d.team_name)}</strong>
+                    <span style="color:var(--muted);font-size:0.72rem">${esc(d.registered || 'none')} &rarr; ${esc(d.marque_now)}</span>
+                </span>`).join('')}
+            </div>
+        </div>`;
+        }
+    } catch (e) {
+        // 244 not run yet. The panel is more use without the banner than
+        // not at all, so this is deliberately quiet.
+    }
+
     // Compute how many season-registered teams still need an entry on this event
     const { data: ts } = await sb.from('team_seasons')
         .select('team_id, manufacturer_id, teams(name), manufacturers(name)')
@@ -4941,6 +4969,7 @@ async function viewEventEntries(eventId, eventName, seasonId) {
                     ${headerBtn}
                 </div>
             </div>
+            ${driftBanner}
             ${inactiveBanner}
             <table><thead><tr>
                 <th>#</th><th>Team</th><th>Manufacturer</th><th>Car Model</th><th>Drivers</th><th>Status</th><th></th>
@@ -10675,6 +10704,7 @@ function renderGuide() {
                     'Click <strong>Refresh Cars</strong> and read what it reports. Register All Drivers only ever adds, so it cannot correct an entry it created earlier. Refresh Cars rewrites every car from the teams and drivers as they stand now, and names anyone left without one.',
                 ])}
                 ${warn('Register All Drivers is add-only. If a team changed manufacturer, or picked a different Gr.3 car, after it was first registered, its entry keeps the old car and pressing Register All Drivers again does nothing at all. Live timing reads the entry, so that is the car the whole grid sees on race night. <strong>Refresh Cars</strong> is the only thing that fixes it.')}
+                ${warn('A team has a marque, and a marque <em>for each season</em>, and entries are built from the second. Changing a team\'s marque now carries into any season that has not been raced, but a team that drifted before this existed still needs correcting in <strong>Seasons &rarr; Teams</strong>. Deleting and re-registering the entry will <em>not</em> fix it, because registration re-reads the same wrong season marque. The red banner on the Entries panel names any team this applies to.')}
                 ${h('Step 2: Splits and hosts (sprint only)')}
                 ${ol([
                     'Click <strong>Splits</strong> on the <strong>sprint</strong> row. This opens the round\'s one panel, and it carries both races.',
