@@ -1918,12 +1918,73 @@ async function idleFacts() {
     return idleCache;
 }
 
+/*  The map card, which both the live shell and the idle page need.
+ *  One copy, because two would drift: a control added to one and not the
+ *  other is a button that works on race night and not in practice.
+ */
+function mapCardHTML() {
+    return `        <div class="map-card">
+            <div class="map-head">
+                <span class="map-title" id="map-title">Track Map</span>
+                <span class="map-note" id="map-note"></span>
+                <span class="bc-splits" id="bc-splits"></span>
+                <span class="map-clock" id="map-clock" hidden></span>
+                <span class="map-zoom">
+                    <button type="button" id="zoom-out" aria-label="Zoom out" title="Zoom out">&minus;</button>
+                    <button type="button" id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
+                    <button type="button" id="turn-ccw" aria-label="Turn the map anticlockwise" title="Turn the map 15&deg; anticlockwise">&#8634;</button>
+                    <button type="button" id="turn-cw" aria-label="Turn the map clockwise" title="Turn the map 15&deg; clockwise">&#8635;</button>
+                    <button type="button" class="reset" id="zoom-reset" aria-label="Reset the view" title="Fit the whole circuit">Fit</button>
+                    <button type="button" class="reset" id="view-3d" aria-pressed="false" aria-label="Tilt the map">3D</button>
+                    <button type="button" class="reset" id="view-names" aria-pressed="true" aria-label="Show or hide the corner names">Names</button>
+                </span>
+            </div>
+            <div class="map-body">
+                <div class="map-stage">
+                    <canvas id="track"></canvas>
+                    <div class="bc-tower" id="bc-tower"></div>
+                    <div class="map-hint" id="map-hint" hidden></div>
+                </div>
+                <aside class="map-side">
+                    <div class="map-side-head">Fastest laps</div>
+                    <div id="map-best"></div>
+                </aside>
+            </div>
+            <div class="replay" id="replay" hidden>
+                <button type="button" class="replay-live" id="replay-live">Live</button>
+                <input type="range" id="replay-bar" min="0" max="1000" value="1000"
+                       aria-label="Scrub back through the last few minutes">
+                <span class="replay-at" id="replay-at">Live</span>
+            </div>
+        </div>`;
+}
+
 /** Shown when no race is running, so the page is never a blank map. */
-async function renderIdle() {
+async function renderIdle(trackState) {
     // A practice window that is open but has nobody out yet lands here too,
     // which is the one moment the page can actually recruit the first car.
     const { next, prac } = await idleFacts();
     const practiceOpen = !!(prac?.enabled && prac.open);
+
+    // The circuit itself, when the round has one traced, even with nobody
+    // on it. Until 246 the board was never empty in practice, because cars
+    // that had long gone still held a row, so this state was only ever
+    // reached before anybody had reported at all. Now an evening ends and
+    // the map would vanish with the last car, and the map is worth looking
+    // at on its own: it is the thing people play with.
+    const state = trackState?.error ? null : trackState?.data;
+    const haveOutline = (state?.points ?? 0) > 0;
+
+    // Built once, then fed. Rebuilding it every poll would destroy and
+    // recreate the canvas twice a second, which makes a drag impossible:
+    // the element being dragged stops existing mid-gesture. The same
+    // reason the live shell is built once.
+    if (haveOutline && document.getElementById('idle-shell')) {
+        await loadBasePath(state);
+        drawTrack([]);
+        return;
+    }
+    if (haveOutline) view = { scale: 1, x: 0, y: 0 };
 
     const when = next?.starts_at
         ? new Date(next.starts_at).toLocaleString('en-GB',
@@ -1931,7 +1992,7 @@ async function renderIdle() {
         : null;
 
     app.innerHTML = `
-    <div class="page-wrap">
+    <div class="page-wrap"${haveOutline ? ' id="idle-shell"' : ''}>
         <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap">
             <div class="eyebrow" style="margin:0">Live Timing</div>
             <a class="head-link" href="/endurance/laps/">Lap Log
@@ -1967,6 +2028,7 @@ async function renderIdle() {
             <div class="map-side-head">Practice lobbies</div>
             <div class="lobby-inner"></div>
         </div>
+        ${haveOutline ? mapCardHTML() : ''}
         <div class="foot-note">
             Racing in GTEC? You can put your own car on here.
             <a href="/endurance/profile/#account">Pair live timing in your portal</a>.
@@ -1976,6 +2038,14 @@ async function renderIdle() {
     // found has to be put back into it.
     paintLobbies();
     if (practiceOpen) refreshLobbies();
+    // An empty circuit: the outline, the relief and the trees, and no
+    // cars. drawTrack already copes with a field of none, so this is the
+    // same draw the race uses rather than a second one that could drift
+    // away from it.
+    if (haveOutline) {
+        await loadBasePath(state);
+        drawTrack([]);
+    }
 }
 
 /** "in about 2 hours", from the server's next-opening timestamp. Phrased
@@ -2109,40 +2179,7 @@ to point OBS at it.">Broadcast
         <div class="following" id="following" hidden></div>
         <div class="fastest-banner" id="fastest-banner" hidden></div>
         <div class="splits" id="live-splits"></div>
-        <div class="map-card">
-            <div class="map-head">
-                <span class="map-title" id="map-title">Track Map</span>
-                <span class="map-note" id="map-note"></span>
-                <span class="bc-splits" id="bc-splits"></span>
-                <span class="map-clock" id="map-clock" hidden></span>
-                <span class="map-zoom">
-                    <button type="button" id="zoom-out" aria-label="Zoom out" title="Zoom out">&minus;</button>
-                    <button type="button" id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
-                    <button type="button" id="turn-ccw" aria-label="Turn the map anticlockwise" title="Turn the map 15&deg; anticlockwise">&#8634;</button>
-                    <button type="button" id="turn-cw" aria-label="Turn the map clockwise" title="Turn the map 15&deg; clockwise">&#8635;</button>
-                    <button type="button" class="reset" id="zoom-reset" aria-label="Reset the view" title="Fit the whole circuit">Fit</button>
-                    <button type="button" class="reset" id="view-3d" aria-pressed="false" aria-label="Tilt the map">3D</button>
-                    <button type="button" class="reset" id="view-names" aria-pressed="true" aria-label="Show or hide the corner names">Names</button>
-                </span>
-            </div>
-            <div class="map-body">
-                <div class="map-stage">
-                    <canvas id="track"></canvas>
-                    <div class="bc-tower" id="bc-tower"></div>
-                    <div class="map-hint" id="map-hint" hidden></div>
-                </div>
-                <aside class="map-side">
-                    <div class="map-side-head">Fastest laps</div>
-                    <div id="map-best"></div>
-                </aside>
-            </div>
-            <div class="replay" id="replay" hidden>
-                <button type="button" class="replay-live" id="replay-live">Live</button>
-                <input type="range" id="replay-bar" min="0" max="1000" value="1000"
-                       aria-label="Scrub back through the last few minutes">
-                <span class="replay-at" id="replay-at">Live</span>
-            </div>
-        </div>
+        ${mapCardHTML()}
         <div class="map-card" id="lap-card">
             <div class="map-head">
                 <span class="map-title" id="lap-title">Lap Times</span>
@@ -6881,7 +6918,7 @@ async function tick() {
     // than the real one, so the light is worked out again on every poll
     // rather than once when the round was read.
     refreshSun();
-    if (!data || data.length === 0) { await renderIdle(); return; }
+    if (!data || data.length === 0) { await renderIdle(trackState); return; }
     // Who is currently set aside. Read before the laps are asked for,
     // because a change means the feed has to be re-read from the top: a
     // restored driver's laps are all behind our cursor.
