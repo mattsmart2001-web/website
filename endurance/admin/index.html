@@ -12718,8 +12718,14 @@ async function renderHealthCheck() {
         .select('id, current_team_id')
         .not('current_team_id', 'is', null);
 
+    // Retired teams are out of it (239). They are not recruiting, so they
+    // cannot have open seats worth filling, and they are not racing, so
+    // nobody needs to lead them. Flagging them is noise that never clears,
+    // because the only way to clear it is to appoint a leader for a team
+    // that has folded.
     const { data: teams, error: e3 } = await sb.from('teams')
-        .select('id, name, manufacturer_id, max_drivers, leader_driver_id, manufacturers(name)')
+        .select('id, name, manufacturer_id, max_drivers, leader_driver_id, is_active, manufacturers(name)')
+        .eq('is_active', true)
         .order('name');
 
     // Fetch pending applications to show in-flight counts
