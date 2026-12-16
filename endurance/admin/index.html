@@ -10366,25 +10366,35 @@ async function saveTeamFromApplication(appId) {
     //    career number / history to stay intact.
     let leaderDriverId = null;
     let leaderReused   = false;
-    if (app?.name) {
-        if (app.psn_id && app.psn_id.trim()) {
-            const { data: existing } = await sb.from('drivers')
-                .select('id, current_team_id')
-                .ilike('psn_id', app.psn_id.trim())
-                .maybeSingle();
-            if (existing) {
-                leaderDriverId = existing.id;
-                leaderReused   = true;
-                // They applied as a team, so they want to be on this team —
-                // move them regardless of where they were before. The trigger
-                // from migration 42 cleans up any pending join requests, and
-                // migration 39's capacity trigger lets us through since the
-                // brand-new team has zero drivers.
-                await sb.from('drivers').update({ current_team_id: createdTeam.id }).eq('id', existing.id);
-                await sb.from('teams').update({ leader_driver_id: leaderDriverId }).eq('id', createdTeam.id);
-                await sb.from('applications').update({ linked_driver_id: leaderDriverId }).eq('id', appId);
-            }
+    let leaderProblem  = null;
+
+    // The application usually already names its driver. A linked_driver_id
+    // is written when admin adds the applicant to the roster, when the
+    // application auto-matches an existing driver by PSN, and when admin
+    // links one by hand. All three happen before a team is created, and
+    // all three were being ignored here: this went straight to looking the
+    // driver up again by PSN. A blank PSN on the application, or one
+    // spelled differently on the driver record, missed, and the fallback
+    // then tried to INSERT a driver who already existed, which 43's unique
+    // PSN index refuses. The team came out with no leader and the only
+    // trace was a console warning nobody reads.
+    if (app?.linked_driver_id) {
+        leaderDriverId = app.linked_driver_id;
+        leaderReused   = true;
+    }
+
+    if (!leaderDriverId && app?.psn_id && app.psn_id.trim()) {
+        const { data: existing } = await sb.from('drivers')
+            .select('id, current_team_id')
+            .ilike('psn_id', app.psn_id.trim())
+            .maybeSingle();
+        if (existing) {
+            leaderDriverId = existing.id;
+            leaderReused   = true;
         }
+    }
+
+    if (app?.name) {
         if (!leaderDriverId) {
             const slugify = s => (s || '').toLowerCase().trim()
                 .replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
@@ -10402,12 +10412,30 @@ async function saveTeamFromApplication(appId) {
             const { data: createdDriver, error: drvErr } = await sb.from('drivers').insert(driverPayload).select('id').single();
             if (!drvErr && createdDriver) {
                 leaderDriverId = createdDriver.id;
-                await sb.from('teams').update({ leader_driver_id: leaderDriverId }).eq('id', createdTeam.id);
-                await sb.from('applications').update({ linked_driver_id: leaderDriverId }).eq('id', appId);
             } else if (drvErr) {
-                console.warn('Driver creation skipped:', drvErr.message);
+                // Said out loud now. Swallowing this is what let a team be
+                // reported as created while silently having no leader.
+                leaderProblem = drvErr.message;
             }
         }
+    }
+
+    // One place that seats the leader, whichever of the three routes found
+    // them, so a route cannot be added later and quietly skip this.
+    if (leaderDriverId) {
+        // They applied as a team, so they want to be on this team — move
+        // them regardless of where they were before. Migration 42's trigger
+        // clears any pending join requests, and 39's capacity trigger lets
+        // this through because the brand-new team has nobody in it.
+        const { error: mvErr } = await sb.from('drivers')
+            .update({ current_team_id: createdTeam.id }).eq('id', leaderDriverId);
+        const { error: ldErr } = await sb.from('teams')
+            .update({ leader_driver_id: leaderDriverId }).eq('id', createdTeam.id);
+        await sb.from('applications')
+            .update({ linked_driver_id: leaderDriverId }).eq('id', appId);
+        if (ldErr || mvErr) leaderProblem = (ldErr || mvErr).message;
+    } else if (!leaderProblem) {
+        leaderProblem = 'the application does not name a driver';
     }
 
     // 3. Link the team to the application
@@ -10416,10 +10444,14 @@ async function saveTeamFromApplication(appId) {
         .eq('id', appId);
     if (linkErr) { toast(`Team created, but link failed: ${linkErr.message}`, 'error'); }
     else {
-        const msg = !leaderDriverId          ? 'Team created.'
-                   : leaderReused             ? 'Team created — existing driver set as team leader.'
-                                              : 'Team created — applicant added as team leader.';
-        toast(msg, 'success');
+        // A team with no leader is a health-check failure and a team page
+        // with nobody able to manage it, so it is never reported as a plain
+        // success.
+        const msg = leaderProblem
+                   ? `Team created, but NO LEADER was set: ${leaderProblem}. Open the team and set one by hand.`
+                   : leaderReused             ? 'Team created, existing driver set as team leader.'
+                                              : 'Team created, applicant added as team leader.';
+        toast(msg, leaderProblem ? 'error' : 'success');
     }
     closeModal();
     await loadCache();
