@@ -3240,7 +3240,7 @@ async function renderDrivers() {
                 <td>${d.user_id ? '<span class="badge badge-green">Claimed</span>' : '<span class="badge badge-muted">Unclaimed</span>'}</td>
                 ${lastSeenCell(d)}
                 <td><div class="row-actions">
-                    ${!d.user_id ? `<button class="btn-icon" onclick="generateClaimLink('${d.id}','${esc(d.display_name)}')">Claim Link</button>` : `<button class="btn-icon" onclick="unlinkDriver('${d.id}','${esc(d.display_name)}')">Unlink</button>`}
+                    ${!d.user_id ? `<button class="btn-icon" onclick="generateClaimLink('${d.id}','${jsStr(d.display_name)}')">Claim Link</button>` : `<button class="btn-icon" onclick="unlinkDriver('${d.id}','${jsStr(d.display_name)}')">Unlink</button>`}
                     <button class="btn-icon" onclick="openDirectMessageModal('${d.id}','${esc(d.display_name)}')">Message</button>
                     <button class="btn-icon" onclick="openAvailabilityModal('${d.id}','${esc(d.display_name)}')">Availability</button>
                     <button class="btn-icon" onclick="editDriver('${d.id}')">Edit</button>
@@ -3840,15 +3840,93 @@ function copyClaimUrl() {
     navigator.clipboard.writeText(input.value).then(() => toast('Link copied to clipboard.', 'success'));
 }
 
+/*  Unlink a driver from their account.
+ *
+ *  81 deliberately leaves the driver record alone, career number included,
+ *  because the common reason to unlink is to re-link: they lost access,
+ *  changed PSN account, or got attached to the wrong one. Wiping their
+ *  number there would be wrong, and once another driver has taken it you
+ *  cannot give it back.
+ *
+ *  But the other reason to unlink is that somebody has left, and then the
+ *  number should go back in the pool. Those are different intentions and
+ *  only the admin pressing the button knows which one this is, so it is
+ *  asked rather than guessed. Off by default, because the safe answer is
+ *  the one that keeps a number for its owner.
+ */
 async function unlinkDriver(driverId, driverName) {
-    if (!confirm(`Unlink "${driverName}" from their account?\n\nThis removes their portal access and clears their claim token. Their driver record and race history are untouched. You can then issue a fresh claim link.`)) return;
+    // Read fresh rather than passed in, so the dialog names the real number
+    // and cannot offer to free one the driver does not have.
+    const { data: drv } = await sb.from('drivers')
+        .select('career_number').eq('id', driverId).maybeSingle();
+    const num = drv?.career_number ?? null;
+
+    openModal(`Unlink ${esc(driverName)}`, `
+        <p style="color:var(--muted);font-size:0.85rem;margin-bottom:1rem">
+            Removes their portal access and clears their claim token. Their driver
+            record and race history are untouched, so you can issue a fresh claim
+            link straight afterwards.
+        </p>
+        ${num == null ? `
+        <p style="color:var(--muted);font-size:0.82rem">They have no career number, so there is nothing to free up.</p>`
+        : `
+        <label style="display:flex;gap:0.6rem;align-items:flex-start;padding:0.8rem;background:var(--bg-2);border:1px solid var(--border);border-radius:8px;cursor:pointer">
+            <input type="checkbox" id="unlink-free-number" style="margin-top:0.25rem;flex-shrink:0">
+            <span>
+                <strong>Also free up #${num}</strong>
+                <span style="display:block;color:var(--muted);font-size:0.8rem;line-height:1.5;margin-top:0.25rem">
+                    Unlinking on its own keeps #${num} theirs, which is what you want if they are
+                    coming back on a new account. Tick this only if they have left the league, and
+                    another driver can then take it. Past results keep the number they raced under
+                    either way.
+                </span>
+            </span>
+        </label>`}`, `
+        <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-primary" onclick="confirmUnlinkDriver('${driverId}','${jsStr(driverName)}')">Unlink</button>
+    `);
+}
+
+async function confirmUnlinkDriver(driverId, driverName) {
+    const free = !!document.getElementById('unlink-free-number')?.checked;
+
+    // Read the number before anything is cleared, so the toast can name it.
+    let num = null;
+    if (free) {
+        const { data: drv } = await sb.from('drivers')
+            .select('career_number').eq('id', driverId).maybeSingle();
+        num = drv?.career_number ?? null;
+    }
 
     const { data, error } = await sb.rpc('admin_unlink_driver', { p_driver_id: driverId });
     if (error || data?.error) { toast(error?.message || data.error, 'error'); return; }
 
-    toast(`${driverName} unlinked. Generating a fresh claim link…`, 'success');
-    await renderDrivers();
-    await generateClaimLink(driverId, driverName);
+    if (free) {
+        // NULL is what frees it: 13's unique constraint on career_number
+        // permits any number of blanks, only repeats of a real number.
+        const { error: numErr } = await sb.from('drivers')
+            .update({ career_number: null }).eq('id', driverId);
+        if (numErr) {
+            toast(`${driverName} unlinked, but #${num} could not be freed: ${numErr.message}`, 'error');
+            closeModal();
+            await renderDrivers();
+            return;
+        }
+    }
+
+    closeModal();
+
+    if (free) {
+        // Freeing the number says they have gone, so a fresh claim link is
+        // the last thing wanted. Unlinking alone is the re-link case, and
+        // the link is the entire point of it.
+        toast(`${driverName} unlinked${num != null ? `, #${num} is free` : ''}.`, 'success');
+        await renderDrivers();
+    } else {
+        toast(`${driverName} unlinked. Generating a fresh claim link…`, 'success');
+        await renderDrivers();
+        await generateClaimLink(driverId, driverName);
+    }
 }
 
 
@@ -12970,7 +13048,7 @@ async function renderHealthCheck() {
                     </div>
                     <div style="display:flex;align-items:center;gap:0.5rem;flex-shrink:0">
                         ${expiryBadge}
-                        <button class="btn-icon" onclick="generateClaimLink('${d.id}','${esc(d.display_name)}')">New link</button>
+                        <button class="btn-icon" onclick="generateClaimLink('${d.id}','${jsStr(d.display_name)}')">New link</button>
                     </div>
                 </div>
             </div>`;
