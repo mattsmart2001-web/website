@@ -2870,6 +2870,35 @@ async function setTeamLeader(teamId, teamName) {
     await renderTeams();
 }
 
+/*  Appoint the driver who applied for a team as its leader, from the
+ *  health check.
+ *
+ *  The flag could already tell you a team had nobody leading it. It could
+ *  not tell you who should be, so the fix meant opening the application,
+ *  reading off the applicant and going to the team to set them. This is
+ *  that, in one press.
+ *
+ *  It puts them on the team as well as in charge. A leader who is not in
+ *  their own team is not refused by anything in the schema, but it is not
+ *  a state worth creating: every other route that appoints a leader seats
+ *  them first.
+ */
+async function hcMakeApplicantLeader(teamId, driverId, teamName, driverName) {
+    if (!confirm(`Make ${driverName} the leader of ${teamName}?\n\nThey applied for this team, so this is who the application says should be running it. They will also be moved onto the team if they are not already on it.`)) return;
+
+    const { error: mvErr } = await sb.from('drivers')
+        .update({ current_team_id: teamId }).eq('id', driverId);
+    if (mvErr) { toast(`Could not put ${driverName} on the team: ${mvErr.message}`, 'error'); return; }
+
+    const { error } = await sb.from('teams')
+        .update({ leader_driver_id: driverId }).eq('id', teamId);
+    if (error) { toast(error.message, 'error'); return; }
+
+    toast(`${driverName} is now leader of ${teamName}.`, 'success');
+    await loadCache();
+    await renderHealthCheck();
+}
+
 async function clearTeamLeader(teamId, teamName) {
     if (!confirm(`Clear team leader for "${teamName}"?`)) return;
     const { error } = await sb.from('teams').update({ leader_driver_id: null }).eq('id', teamId);
@@ -12867,18 +12896,55 @@ async function renderHealthCheck() {
     // Teams without a leader
     const leaderlessTeams = (teams || []).filter(t => !t.leader_driver_id);
     const leaderlessCount = leaderlessTeams.length;
+
+    /*  Who should be leading it.
+     *
+     *  A team made from an application already knows: the applicant. The
+     *  flag on its own only ever said something was wrong, and left admin
+     *  to work out who to appoint by reading the application back. So the
+     *  answer is fetched and offered as one press.
+     *
+     *  Only ever a suggestion. A team can legitimately have changed hands
+     *  since it was applied for, which is why it is a button rather than
+     *  something that quietly puts the applicant back in charge.
+     */
+    let applicantByTeam = new Map();
+    if (leaderlessCount) {
+        const { data: hcApps } = await sb.from('applications')
+            .select('linked_team_id, linked_driver_id, created_at, applicant:drivers!linked_driver_id(id, display_name, psn_id)')
+            .in('linked_team_id', leaderlessTeams.map(t => t.id))
+            .not('linked_driver_id', 'is', null)
+            .order('created_at', { ascending: false });
+        // Newest application per team wins, matching how 2487 resolves a
+        // team with more than one application against it.
+        (hcApps || []).forEach(a => {
+            if (!a.applicant || applicantByTeam.has(a.linked_team_id)) return;
+            applicantByTeam.set(a.linked_team_id, a.applicant);
+        });
+    }
+
     const leaderlessRows = !leaderlessCount
         ? `<div class="empty-state" style="padding:2rem 1rem">All teams have a leader assigned.</div>`
         : leaderlessTeams.map(t => {
             const filled = driverCountByTeam.get(t.id) || 0;
+            const who = applicantByTeam.get(t.id);
+            const fix = who
+                ? `<button class="btn-icon" style="flex-shrink:0"
+                        onclick="hcMakeApplicantLeader('${t.id}','${who.id}','${jsStr(t.name)}','${jsStr(who.display_name)}')"
+                        title="Set the driver who applied for this team as its leader">Make ${esc(who.display_name)} leader</button>`
+                : '';
             return `
             <div class="hc-driver-card" style="border-color:rgba(239,68,68,0.4)">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap">
                     <div>
                         <div style="font-weight:600">${esc(t.name)}</div>
-                        <div style="font-size:0.8rem;color:var(--muted)">${esc(t.manufacturers?.name || '—')} &middot; ${filled} driver${filled !== 1 ? 's' : ''}</div>
+                        <div style="font-size:0.8rem;color:var(--muted)">${esc(t.manufacturers?.name || '—')} &middot; ${filled} driver${filled !== 1 ? 's' : ''}${
+                            who ? ` &middot; applied for by ${esc(who.display_name)}` : ''}</div>
                     </div>
-                    <span class="badge" style="background:rgba(239,68,68,0.15);color:#f87171;border:1px solid rgba(239,68,68,0.3);flex-shrink:0">No leader</span>
+                    <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap">
+                        ${fix}
+                        <span class="badge" style="background:rgba(239,68,68,0.15);color:#f87171;border:1px solid rgba(239,68,68,0.3);flex-shrink:0">No leader</span>
+                    </div>
                 </div>
             </div>`;
         }).join('');
@@ -13247,7 +13313,8 @@ async function renderHealthCheck() {
         }),
         ...leaderlessTeams.map(t => ({
             category: 'Team Without Leader', name: t.name, team: t.manufacturers?.name || '', psn: '',
-            detail: `${driverCountByTeam.get(t.id) || 0} drivers, no leader`,
+            detail: `${driverCountByTeam.get(t.id) || 0} drivers, no leader${
+                applicantByTeam.get(t.id) ? `; applied for by ${applicantByTeam.get(t.id).display_name}` : ''}`,
         })),
         ...(noShows || []).map(d => ({
             category: 'No-Show Watch', name: d.display_name, team: d.team_name || 'No team', psn: d.psn_id || '',
