@@ -5123,6 +5123,12 @@ async function registerAllSeasonTeams(eventId, eventName, seasonId) {
     ]);
 
     const existingTeamIds  = new Set((existing || []).map(e => e.team_id).filter(Boolean));
+    // Car numbers already spoken for on this event. A number is unique per
+    // event and an entry holds whatever number its driver had WHEN IT WAS
+    // CREATED, so freeing a number from a departed driver and giving it to
+    // somebody new leaves an older entry still sitting on it.
+    const takenNumbers = new Set((existing || []).map(e => e.car_number).filter(n => n != null));
+    const numberClashes = [];
     const enteredDriverIds = new Set((entryDrivers || []).map(ed => ed.driver_id));
     const seasonRegisteredTeamIds = new Set((ts || []).map(r => r.team_id));
     const absentDriverIds  = new Set((absenceRows || []).map(r => r.driver_id));
@@ -5268,7 +5274,17 @@ async function registerAllSeasonTeams(eventId, eventName, seasonId) {
                 const leaderDriver = team?.leader_driver_id ? drivers.find(d => d.id === team.leader_driver_id && d.career_number != null) : null;
                 const firstWithNum = overrideDriver || leaderDriver || drivers.find(d => d.career_number != null);
                 if (firstWithNum) {
-                    carNumberUpdates.push({ id: en.id, car_number: firstWithNum.career_number });
+                    const num = firstWithNum.career_number;
+                    if (takenNumbers.has(num)) {
+                        // Another entry on this round already carries it.
+                        // The team is entered without a number rather than
+                        // the update failing in silence, which is what it
+                        // used to do: there was no error check at all.
+                        numberClashes.push({ name: firstWithNum.display_name || 'a team driver', number: num });
+                    } else {
+                        takenNumbers.add(num);
+                        carNumberUpdates.push({ id: en.id, car_number: num });
+                    }
                 }
             }
             if (driverLinks.length) {
@@ -5320,15 +5336,37 @@ async function registerAllSeasonTeams(eventId, eventName, seasonId) {
     }
 
     // 2. Insert solo entries (one per driver), then link them in entry_drivers
+    //
+    // A car number is unique per event, and an entry holds the number the
+    // driver had WHEN IT WAS CREATED. Free a number from a driver who has
+    // left, give it to somebody new, and that new driver now wants a
+    // number an older entry on this round is still sitting on. The insert
+    // below is one batch, so a single clash used to fail the whole lot and
+    // nobody got registered at all, over a raw Postgres message naming a
+    // constraint rather than a driver.
+    //
+    // Now the clash costs that one driver their number, not everybody
+    // their entry. They are entered with no number, which is visible on
+    // the grid and takes a moment to fix, and admin is told exactly who
+    // clashed with what.
     if (soloToInsert.length) {
-        const soloEntries = soloToInsert.map(d => ({
-            event_id: eventId,
-            team_id:  null,
-            status:   'confirmed',
-            car_number:      d.career_number || null,
-            car_model:       d.manufacturer_cars?.name || d.manufacturers?.car_name || d.manufacturers?.name || 'TBC',
-            manufacturer_id: d.current_manufacturer_id || null,
-        }));
+        const soloEntries = soloToInsert.map(d => {
+            let num = d.career_number || null;
+            if (num != null && takenNumbers.has(num)) {
+                numberClashes.push({ name: d.display_name, number: num });
+                num = null;
+            } else if (num != null) {
+                takenNumbers.add(num);
+            }
+            return {
+                event_id: eventId,
+                team_id:  null,
+                status:   'confirmed',
+                car_number:      num,
+                car_model:       d.manufacturer_cars?.name || d.manufacturers?.car_name || d.manufacturers?.name || 'TBC',
+                manufacturer_id: d.current_manufacturer_id || null,
+            };
+        });
         const { data: created, error: soloErr } = await sb.from('entries').insert(soloEntries).select('id');
         if (soloErr) { toast(soloErr.message, 'error'); return; }
         const links = (created || []).map((row, idx) => ({
@@ -5348,6 +5386,14 @@ async function registerAllSeasonTeams(eventId, eventName, seasonId) {
         soloToInsert.length  ? `${soloToInsert.length} solo` : '',
     ].filter(Boolean).join(' + ');
     toast(`Registered ${summary}.${skippedTeams.length ? ` ${skippedTeams.length} team${skippedTeams.length === 1 ? '' : 's'} skipped (all drivers unavailable).` : ''}`, 'success');
+
+    // Said out loud, because an entry with no number is easy to miss on a
+    // grid of fifty and the driver finds out on race night.
+    if (numberClashes.length) {
+        alert(`${numberClashes.length} driver${numberClashes.length === 1 ? ' was' : 's were'} entered WITHOUT a car number, because the number is already on another entry for this round:\n\n`
+            + numberClashes.map(c => `  ${c.name} wanted #${c.number}`).join('\n')
+            + `\n\nThis happens when a number was freed from one driver and given to another: the older entry still carries it. Set the numbers by hand on the Entries panel, or clear the stale ones first and register again.`);
+    }
     await viewEventEntries(eventId, eventName, seasonId);
 }
 
