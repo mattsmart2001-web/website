@@ -1402,6 +1402,28 @@ function slugify(str) {
         .replace(/^-+|-+$/g, '');
 }
 
+/*  A slug with something actually in it.
+ *
+ *  slugify turns every character outside a-z0-9 into a dash and then strips
+ *  the dashes off both ends, so a name written wholly in Japanese, Chinese,
+ *  Korean, Greek, Cyrillic or Arabic comes out as the empty string.
+ *
+ *  drivers.slug and teams.slug are NOT NULL UNIQUE, and "" satisfies NOT
+ *  NULL. So the first such signup is stored with a blank slug, its profile
+ *  links to ?slug= and nothing can open it, and the SECOND one cannot be
+ *  saved at all because it collides on the unique index.
+ *
+ *  The PSN id is the fallback: on GT7 it is latin by construction, and it
+ *  is what the driver is known by anyway.
+ */
+function slugOr(...candidates) {
+    for (const v of candidates) {
+        const s = slugify(String(v ?? ''));
+        if (s) return s;
+    }
+    return '';
+}
+
 function selectHTML(id, options, selected = '', emptyLabel = '— Select —') {
     const opts = options.map(o =>
         `<option value="${esc(o.value)}" ${o.value === selected ? 'selected' : ''}>${esc(o.label)}</option>`
@@ -10358,7 +10380,7 @@ async function createRecordFromApplication(appId) {
     if (a.type === 'driver') {
         const prefill = {
             display_name: a.name,
-            slug: uniqueDriverSlug(slugify(a.name)),
+            slug: uniqueDriverSlug(slugOr(a.name, a.psn_id)),
             psn_id: a.psn_id || '',
             discord_username: a.discord_username || '',
             nationality: a.nationality || '',
@@ -10381,7 +10403,7 @@ async function createRecordFromApplication(appId) {
     } else {
         const prefill = {
             name: a.team_name || a.name,
-            slug: slugify(a.team_name || a.name),
+            slug: slugOr(a.team_name, a.name),
             manufacturer_id: a.preferred_manufacturer_id || '',
             home_country: a.nationality || '',
             founded_on: new Date().toISOString().slice(0, 10),
@@ -10507,7 +10529,10 @@ async function saveTeamFromApplication(appId) {
                 .replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
             const driverPayload = {
                 display_name: app.name,
-                slug: uniqueDriverSlug(slugify(app.name)),
+                // Inserted without an admin ever seeing it, so this one
+                // cannot be allowed to come out blank. 'driver' is the last
+                // resort and uniqueDriverSlug makes it driver-2, driver-3.
+                slug: uniqueDriverSlug(slugOr(app.name, app.psn_id) || 'driver'),
                 psn_id: app.psn_id || null,
                 discord_username: app.discord_username || null,
                 nationality: app.nationality || null,
@@ -12409,7 +12434,12 @@ async function revokeConsoleRole(userId, role, email) {
 function autoSlug(input, sourceName, targetId) {
     const target = document.getElementById(targetId);
     if (!target || target.dataset.edited) return;
-    target.value = slugify(input.value);
+    // A name with no latin characters slugifies to nothing, so the driver
+    // form falls back to the PSN beside it. Forms with no PSN field leave
+    // the slug blank, which the save then refuses out loud rather than
+    // storing an empty one.
+    const psn = (input.form || document).querySelector('[name="psn_id"]')?.value;
+    target.value = slugOr(input.value, psn);
     target.addEventListener('input', () => target.dataset.edited = '1', { once: true });
 }
 
