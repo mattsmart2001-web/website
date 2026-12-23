@@ -11550,6 +11550,7 @@ async function renderMessages() {
                 <button class="btn btn-ghost" onclick="openNoManufacturerModal()">Message No Manufacturer</button>
                 <button class="btn btn-ghost" onclick="openTeamLeadersModal()">Message Team Leaders</button>
                 <button class="btn btn-primary" onclick="openBroadcastModal()">Message All Drivers</button>
+                <button class="btn btn-ghost" onclick="openEmailBroadcastModal()">Email All Drivers</button>
             </div>
         </div>
         <div class="stat-grid" style="margin-bottom:1.5rem">
@@ -11563,6 +11564,90 @@ async function renderMessages() {
                 <th>Driver</th><th>Subject</th><th>Message</th><th>Status</th><th>Sent</th><th></th>
             </tr></thead><tbody>${rows}</tbody></table>
         </div>`;
+}
+
+/*  Email the whole grid.
+ *
+ *  Separate from Message All Drivers on purpose. That one writes to
+ *  driver_contact_messages, which is the inbox a driver sees next time
+ *  they sign in: right for an operational notice, useless for anything
+ *  time-bound, because over a break most of the grid will not sign in
+ *  at all. This one goes to their actual inbox and nothing else.
+ *
+ *  Addresses are never read here. The Netlify function resolves them
+ *  server side from each driver's linked application, the same way the
+ *  split announcement does, so no driver's email passes through the
+ *  admin page.
+ */
+function openEmailBroadcastModal() {
+    openModal('Email All Drivers', `
+        <p style="color:var(--muted);font-size:0.85rem;margin-bottom:1rem">
+            Sends a real email to every driver with an address on record. This does <strong>not</strong>
+            put anything in their portal inbox, and there is no undo. Send yourself a test first.
+        </p>
+        <form id="entity-form">
+            <div class="form-group">
+                <label>Subject</label>
+                <input type="text" name="subject" placeholder="e.g. Happy Holidays from GTEC">
+            </div>
+            <div class="form-group">
+                <label>Message <span class="required">*</span></label>
+                <textarea name="message" rows="12" required placeholder="Type your message…
+Leave a blank line between paragraphs."></textarea>
+            </div>
+        </form>`,
+        `<button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+         <button class="btn btn-ghost" onclick="sendEmailBroadcast(true)">Send Me a Test</button>
+         <button class="btn btn-primary" onclick="sendEmailBroadcast(false)">Email All Drivers</button>`
+    );
+}
+
+/*  One function for both, because a test that goes through a different
+ *  path to the real thing is not a test.
+ */
+async function sendEmailBroadcast(testOnly) {
+    const d = getFormData('entity-form');
+    if (!d.message || !d.message.trim()) { toast('Message body is required.', 'error'); return; }
+
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) { toast('Not signed in.', 'error'); return; }
+
+    if (testOnly && !session.user?.email) {
+        toast('Could not read your own address from the session.', 'error');
+        return;
+    }
+    if (!testOnly) {
+        const phrase = prompt('Type EMAIL to confirm sending this to every driver:');
+        if (phrase !== 'EMAIL') { toast('Cancelled — phrase did not match.', 'error'); return; }
+    }
+
+    const btnLabel = testOnly ? 'Test' : 'Broadcast';
+    try {
+        const res = await fetch('/.netlify/functions/send-broadcast-email', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+            body: JSON.stringify({
+                subject: d.subject || null,
+                message: d.message,
+                test_email: testOnly ? session.user.email : undefined,
+            }),
+        });
+        const out = await res.json().catch(() => null);
+        if (!res.ok || !out?.ok) {
+            toast(out?.error || `${btnLabel} failed (${res.status}).`, 'error');
+            return;
+        }
+        if (testOnly) {
+            toast(`Test sent to ${session.user.email}. Read it before sending to everyone.`, 'success');
+            return;
+        }
+        alert(`Emailed ${out.count} driver${out.count === 1 ? '' : 's'}.`
+            + (out.skipped ? `\n\n${out.skipped} had no email address on record and were not emailed.` : '')
+            + (out.errors?.length ? `\n\nSome batches reported: ${out.errors.join('; ')}` : ''));
+        closeModal();
+    } catch (e) {
+        toast(`${btnLabel} failed: ${e.message}`, 'error');
+    }
 }
 
 function openBroadcastModal() {
