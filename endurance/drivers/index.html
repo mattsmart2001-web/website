@@ -534,6 +534,24 @@
         .driver-card-tier .elo-tier { margin-left: 0 !important; font-size: 0.55rem !important; padding: 0.12rem 0.5rem !important; }
 
         /* ===== PROFILE ===== */
+        /* A seasonal note at the top of every driver profile. One date in
+           the script decides whether it draws at all, so there is nothing
+           to remember to take down in January. */
+        .festive {
+            display: flex; gap: 0.9rem; align-items: flex-start;
+            margin: 0 0 1.5rem; padding: 1rem 1.15rem;
+            border: 1px solid rgba(var(--gold-rgb),0.35);
+            border-radius: 12px;
+            background:
+                radial-gradient(120% 140% at 0% 0%, rgba(var(--gold-rgb),0.14), transparent 60%),
+                linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.012));
+        }
+        .festive-mark  { font-size: 1.4rem; line-height: 1.15; color: var(--gold); flex-shrink: 0; }
+        .festive-title { font-family: 'Orbitron', sans-serif; font-size: 0.8rem; letter-spacing: 0.12em;
+                         text-transform: uppercase; color: var(--gold); margin-bottom: 0.4rem; }
+        .festive-text  { font-size: 0.88rem; line-height: 1.65; color: var(--muted); max-width: 62ch; }
+        @media (max-width: 640px) { .festive { padding: 0.9rem 1rem; gap: 0.7rem; } }
+
         .profile-header {
             display: flex;
             gap: 2rem;
@@ -1829,6 +1847,36 @@ function setDriverSEO(d, rating) {
     ld.textContent = JSON.stringify({ '@context': 'https://schema.org', '@graph': graph });
 }
 
+/*  Season's greetings on every driver profile.
+ *
+ *  One date decides it. Once that has passed the banner simply stops
+ *  rendering, so nobody has to remember to take it down in January and
+ *  nothing is left hanging about if everybody forgets.
+ *
+ *  Written without a timezone offset, so it ends at midnight wherever the
+ *  reader is rather than at midnight UTC. The grid runs from New Zealand
+ *  to the west coast and nobody should be wished happy holidays on the 2nd.
+ *
+ *  It greets the grid rather than the driver whose page it is: profiles
+ *  are read by everybody, and "Happy holidays, Kizzi" is an odd thing to
+ *  be told when you are the one looking at Kizzi's page.
+ */
+const GTEC_FESTIVE_UNTIL = new Date('2027-01-01T00:00:00');
+
+function festiveHTML() {
+    if (new Date() >= GTEC_FESTIVE_UNTIL) return '';
+    return `
+            <div class="festive">
+                <span class="festive-mark" aria-hidden="true">&#10052;</span>
+                <div>
+                    <div class="festive-title">Happy holidays from GTEC</div>
+                    <div class="festive-text">Thank you for a brilliant first season, and for every lap,
+                    every late night and every photo finish that came with it. Season Two opens at Spa in
+                    the new year. Rest up, enjoy the break, and we will see you on track.</div>
+                </div>
+            </div>`;
+}
+
 async function showProfile() {
     const { data: driver, error } = await sb.from('drivers')
         .select('*, teams!current_team_id(name,slug,leader_driver_id), manufacturers(name,brand_color,logo_url,car_name)')
@@ -2652,6 +2700,7 @@ async function showProfile() {
         </div>
         <div class="content">
             <a class="back-link" href="/endurance/drivers/">← All Drivers</a>
+            ${festiveHTML()}
             <div class="profile-header">
                 <div class="profile-avatar">${avatarHTML(driver.photo_url, driver.display_name, 'profile')}</div>
                 <div class="profile-name-block">
