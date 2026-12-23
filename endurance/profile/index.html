@@ -51,7 +51,10 @@
         .birthday-banner { display: flex; align-items: center; gap: 0.7rem; background: linear-gradient(135deg, rgba(var(--gold-rgb),0.14), rgba(var(--gold-rgb),0.04)); border: 1px solid rgba(var(--gold-rgb),0.35); border-radius: 12px; padding: 0.85rem 1.1rem; margin-bottom: 1.5rem; font-size: 0.92rem; line-height: 1.5; }
         .birthday-banner .emoji { font-size: 1.5rem; flex-shrink: 0; }
         .birthday-banner strong { color: var(--gold); }
-        .birthday-banner .sign { display: block; margin-top: 0.4rem; font-size: 0.8rem; color: var(--gold); opacity: 0.85; }
+        .birthday-banner .para { display: block; margin-top: 0.6rem; }
+        .birthday-banner .sign { display: block; margin-top: 0.8rem; font-size: 0.8rem; line-height: 1.5; color: var(--gold); opacity: 0.9; }
+        #festive-banner { align-items: flex-start; }
+        #festive-banner .emoji { margin-top: 0.1rem; }
         .avatar { width: 88px; height: 88px; border-radius: 50%; border: 2px solid var(--border); background: var(--bg-2); flex-shrink: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; font-family: 'Anton', sans-serif; font-size: 2.2rem; color: var(--muted); }
         .avatar img { width: 100%; height: 100%; object-fit: cover; }
         /* The name and the controls share the top row; everything under them
@@ -736,10 +739,16 @@
          that first. -->
     <div class="birthday-banner" id="festive-banner" style="display:none">
         <span class="emoji">❄️</span>
-        <span><strong>Happy holidays<span id="festive-name"></span>!</strong> Thank you for a brilliant
-        first season. Season Two opens at Spa in the new year, so put the wheel down for a bit, enjoy the
-        break, and we will see you on track.
-        <span class="sign">Much love, Sparks &amp; The GTEC Admin Team</span></span>
+        <span><strong>Happy Holidays from all of us at GTEC!</strong>
+        <span class="para">As we approach the end of the year, we just wanted to say a massive thank you to
+        every single one of you for making our first season so special.</span>
+        <span class="para">The racing, the friendships, the banter and the incredible community we&rsquo;ve
+        built together have been something we&rsquo;re all immensely proud of.</span>
+        <span class="para">Whatever you&rsquo;re doing over the festive period, we hope you have a wonderful
+        time with your loved ones, enjoy a well-earned break and come back ready for an even bigger and
+        better Season 2!</span>
+        <span class="para">Merry Christmas and a very Happy New Year to you and your families.</span>
+        <span class="sign">Much love,<br>Sparks &amp; The GTEC Admin Team</span></span>
     </div>
 
     <!-- Profile header -->
@@ -3320,9 +3329,9 @@ async function init() {
     // down in January. No offset on the date, for the same reason the
     // birthday one parses local: it should end at midnight where the
     // driver is, not at midnight UTC.
+    // No name in it: the message greets the whole grid, in the same words
+    // that went out to everybody, so it reads the same wherever it lands.
     if (new Date() < new Date('2027-01-01T00:00:00')) {
-        const festiveName = driver.display_name ? driver.display_name.split(' ')[0] : '';
-        document.getElementById('festive-name').textContent = festiveName ? `, ${festiveName}` : '';
         document.getElementById('festive-banner').style.display = '';
     }
 
